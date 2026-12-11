@@ -35,7 +35,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Image as ImageIcon
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.AlertDialog
@@ -331,7 +331,7 @@ private fun GalleryScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 SummaryCard(Modifier.weight(1f), "الملفات", items.size.toString()) {
-                    Icon(Icons.Default.Image, contentDescription = null)
+                    Icon(Icons.Default.ImageIcon, contentDescription = null)
                 }
                 SummaryCard(Modifier.weight(1f), "المساحة", formatSize(totalSize)) {
                     Icon(Icons.Default.VideoLibrary, contentDescription = null)
@@ -443,7 +443,7 @@ private fun EmptyGallery(onAdd: () -> Unit) {
     ) {
         Surface(shape = CircleShape, color = Color(0xFF211D31), modifier = Modifier.size(82.dp)) {
             Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.Image, contentDescription = null, tint = Color(0xFFB9A2FF), modifier = Modifier.size(38.dp))
+                Icon(Icons.Default.ImageIcon, contentDescription = null, tint = Color(0xFFB9A2FF), modifier = Modifier.size(38.dp))
             }
         }
         Spacer(Modifier.height(18.dp))
@@ -485,7 +485,7 @@ private fun MediaTile(
                     Image(bitmap, contentDescription = item.name, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 } else {
                     Icon(
-                        if (item.isVideo) Icons.Default.PlayCircle else Icons.Default.Image,
+                        if (item.isVideo) Icons.Default.PlayCircle else Icons.Default.ImageIcon,
                         contentDescription = null,
                         tint = Color(0xFFB9A2FF),
                         modifier = Modifier.size(54.dp)
