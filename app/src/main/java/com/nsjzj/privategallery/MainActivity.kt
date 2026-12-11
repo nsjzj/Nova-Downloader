@@ -564,17 +564,66 @@ private fun GalleryScreen(
                 },
                 actions = {
                     IconButton(onClick = { searchOpen = !searchOpen; if (!searchOpen) query = "" }) { Icon(Icons.Default.Search, "بحث") }
-                    IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "المزيد") }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(text = { Text("المحذوفة مؤخراً (" + deleted.size + ")") }, onClick = { trashOpen = true; menu = false })
-                        DropdownMenuItem(text = { Text(if (sort == "capture") "الفرز حسب تاريخ الإضافة" else "الفرز حسب تاريخ الالتقاط") }, onClick = {
-                            sort = if (sort == "capture") "added" else "capture"; menu = false
-                        })
-                        DropdownMenuItem(text = { Text(if (view == "grid") "عرض كقائمة" else "عرض كشبكة") }, onClick = {
-                            view = if (view == "grid") "list" else "grid"; menu = false
-                        })
-                        DropdownMenuItem(text = { Text("إدارة الألبومات") }, onClick = { albumManager = true; menu = false })
-                        DropdownMenuItem(text = { Text("تفريغ المساحة") }, onClick = { storageOpen = true; menu = false })
+                    Box {
+                        IconButton(onClick = { menu = true }) {
+                            Icon(Icons.Default.MoreVert, "المزيد", tint = Color.White)
+                        }
+                        DropdownMenu(
+                            expanded = menu,
+                            onDismissRequest = { menu = false },
+                            modifier = Modifier
+                                .width(248.dp)
+                                .background(Color(0xFF25242B), RoundedCornerShape(22.dp))
+                                .border(1.dp, Color(0xFF3B3847), RoundedCornerShape(22.dp)),
+                            offset = DpOffset(x = 0.dp, y = 8.dp)
+                        ) {
+                            Text(
+                                "خيارات المعرض",
+                                color = Color(0xFFB9A2FF),
+                                style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 7.dp)
+                            )
+                            DropdownMenuItem(
+                                text = { Text("المحذوفة مؤخراً (" + deleted.size + ")", color = Color.White) },
+                                leadingIcon = { Icon(Icons.Default.DeleteOutline, null, tint = Color(0xFFB9A2FF)) },
+                                onClick = { trashOpen = true; menu = false }
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        if (sort == "capture") "الفرز حسب تاريخ الإضافة" else "الفرز حسب تاريخ الالتقاط",
+                                        color = Color.White
+                                    )
+                                },
+                                leadingIcon = { Icon(Icons.Default.Sort, null, tint = Color(0xFFB9A2FF)) },
+                                onClick = { sort = if (sort == "capture") "added" else "capture"; menu = false }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(if (view == "grid") "عرض كقائمة" else "عرض كشبكة", color = Color.White) },
+                                leadingIcon = {
+                                    Icon(
+                                        if (view == "grid") Icons.Default.ViewList else Icons.Default.GridView,
+                                        null,
+                                        tint = Color(0xFFB9A2FF)
+                                    )
+                                },
+                                onClick = { view = if (view == "grid") "list" else "grid"; menu = false }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = Color(0xFF45424F)
+                            )
+                            DropdownMenuItem(
+                                text = { Text("إدارة الألبومات", color = Color.White) },
+                                leadingIcon = { Icon(Icons.Default.Folder, null, tint = Color(0xFFB9A2FF)) },
+                                onClick = { albumManager = true; menu = false }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("تفريغ المساحة", color = Color.White) },
+                                leadingIcon = { Icon(Icons.Default.Storage, null, tint = Color(0xFFB9A2FF)) },
+                                onClick = { storageOpen = true; menu = false }
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF08090C), titleContentColor = Color.White)
@@ -843,7 +892,7 @@ private fun MediaViewerDialog(
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
                             .navigationBarsPadding()
-                            .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 22.dp),
+                            .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 30.dp),
                         color = Color(0xF0191A21),
                         shape = RoundedCornerShape(24.dp),
                         tonalElevation = 5.dp
