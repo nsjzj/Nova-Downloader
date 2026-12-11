@@ -721,9 +721,9 @@ private fun MediaViewerDialog(
         file?.let { sampleBitmap(it, 2600)?.asImageBitmap() }
     }
 
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Surface(Modifier.fillMaxSize(), color = Color.Black) {
-            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars)) {
+            Column(Modifier.fillMaxSize().safeDrawingPadding()) {
                 if (controlsVisible) {
                     Row(
                         Modifier.fillMaxWidth().height(54.dp).padding(horizontal = 4.dp),
@@ -963,9 +963,9 @@ private fun ImageEditorDialog(item: VaultItem, onClose: () -> Unit, onSave: (Ima
         flipV = false
     }
 
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Surface(Modifier.fillMaxSize(), color = Color(0xFF050506)) {
-            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars)) {
+            Column(Modifier.fillMaxSize().safeDrawingPadding()) {
                 Row(
                     Modifier.fillMaxWidth().height(54.dp).padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
