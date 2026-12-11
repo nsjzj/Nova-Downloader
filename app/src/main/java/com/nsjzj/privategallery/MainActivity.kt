@@ -1,6 +1,7 @@
 package com.nsjzj.privategallery
 
 import android.content.ContentResolver
+import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -10,7 +11,9 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
@@ -100,7 +103,7 @@ class MainActivity : ComponentActivity() {
                     onAdd = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
                     onTrash = ::moveToTrash, onRestore = ::restoreItem, onDeleteForever = ::deleteForever,
                     onFavorite = ::toggleFavorite, onOpenVideo = ::openVideo, onShare = ::shareItem,
-                    onWallpaper = ::setWallpaper, onCopy = ::copyItem, onSaveEdits = ::saveEdits,
+                    onWallpaper = ::setWallpaper, onCopy = ::copyItem, onSaveEdits = ::saveEdits, onExport = ::exportItem,
                     onAddToAlbum = ::addToAlbum, onCreateAlbum = ::createAlbum,
                     onDeleteAlbum = ::deleteAlbum, onClearTrash = ::clearTrash
                 )
@@ -333,6 +336,58 @@ class MainActivity : ComponentActivity() {
         }.onFailure { notice = "ما قدرنا نفتح أداة تعيين الخلفية." }
     }
 
+    private fun exportItem(item: VaultItem) {
+        lifecycleScope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                var destination: Uri? = null
+                try {
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                        throw IllegalStateException("MediaStore export requires Android 10 or later")
+                    }
+                    val collection = if (item.isVideo) {
+                        MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                    } else {
+                        MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                    }
+                    val relativeDirectory = if (item.isVideo) {
+                        Environment.DIRECTORY_MOVIES + "/معرضي الخاص"
+                    } else {
+                        Environment.DIRECTORY_PICTURES + "/معرضي الخاص"
+                    }
+                    val values = ContentValues().apply {
+                        put(MediaStore.MediaColumns.DISPLAY_NAME, item.name)
+                        put(MediaStore.MediaColumns.MIME_TYPE, item.mimeType)
+                        put(MediaStore.MediaColumns.RELATIVE_PATH, relativeDirectory)
+                        put(MediaStore.MediaColumns.IS_PENDING, 1)
+                    }
+                    destination = contentResolver.insert(collection, values)
+                        ?: throw IllegalStateException("Unable to create MediaStore item")
+                    val source = fileFor(item)
+                    val copied = contentResolver.openOutputStream(destination!!, "w")?.use { output ->
+                        source.inputStream().use { input -> input.copyTo(output) }
+                    } ?: throw IllegalStateException("Unable to open MediaStore destination")
+                    if (copied != source.length()) {
+                        throw IllegalStateException("Exported file length mismatch")
+                    }
+                    val ready = ContentValues().apply {
+                        put(MediaStore.MediaColumns.IS_PENDING, 0)
+                    }
+                    contentResolver.update(destination!!, ready, null, null)
+                    true
+                } catch (_: Exception) {
+                    destination?.let { runCatching { contentResolver.delete(it, null, null) } }
+                    false
+                }
+            }
+            notice = if (saved) {
+                "تم حفظ نسخة مطابقة للملف في " +
+                    if (item.isVideo) "مجلد الأفلام/معرضي الخاص." else "مجلد الصور/معرضي الخاص."
+            } else {
+                "تعذّر تصدير الملف. لم نغيّر النسخة المحفوظة داخل التطبيق."
+            }
+        }
+    }
+
     private fun saveEdits(item: VaultItem, edits: ImageEdits) {
         if (item.isGif || item.isVideo) { notice = "تعديل GIF والفيديو غير متاح حالياً."; return }
         notice = "جارٍ حفظ التعديلات…"
@@ -423,6 +478,7 @@ private fun GalleryScreen(
     onTrash: (VaultItem) -> Unit, onRestore: (VaultItem) -> Unit, onDeleteForever: (VaultItem) -> Unit,
     onFavorite: (VaultItem) -> Unit, onOpenVideo: (VaultItem) -> Unit, onShare: (VaultItem) -> Unit,
     onWallpaper: (VaultItem) -> Unit, onCopy: (VaultItem) -> Unit, onSaveEdits: (VaultItem, ImageEdits) -> Unit,
+    onExport: (VaultItem) -> Unit,
     onAddToAlbum: (VaultItem, String) -> Unit, onCreateAlbum: (String) -> Unit,
     onDeleteAlbum: (GalleryAlbum) -> Unit, onClearTrash: () -> Unit
 ) {
@@ -530,14 +586,14 @@ private fun GalleryScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(shown, key = { it.id }) { item -> MediaTile(item) {
-                    if (item.isVideo) onOpenVideo(item) else preview = item
+                    preview = item
                 } }
             } else LazyColumn(
                 Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 112.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(shown, key = { it.id }) { item -> MediaListRow(item) {
-                    if (item.isVideo) onOpenVideo(item) else preview = item
+                    preview = item
                 } }
             }
         }
@@ -546,7 +602,8 @@ private fun GalleryScreen(
     preview?.let { item ->
         MediaViewerDialog(item, albums, onClose = { preview = null }, onDelete = { onTrash(it); preview = null },
             onFavorite = onFavorite, onShare = onShare, onWallpaper = onWallpaper, onCopy = onCopy,
-            onEdit = { editor = it; preview = null }, onAddToAlbum = onAddToAlbum)
+            onEdit = { editor = it; preview = null }, onAddToAlbum = onAddToAlbum,
+            onExport = onExport, onPlayVideo = onOpenVideo)
     }
     editor?.let { item -> ImageEditorDialog(item, onClose = { editor = null }) { onSaveEdits(item, it); editor = null } }
     if (trashOpen) TrashDialog(deleted, { trashOpen = false }, onRestore, onDeleteForever, onClearTrash)
@@ -628,7 +685,8 @@ private fun MediaListRow(item: VaultItem, onClick: () -> Unit) {
 private fun MediaViewerDialog(
     item: VaultItem, albums: List<GalleryAlbum>, onClose: () -> Unit, onDelete: (VaultItem) -> Unit,
     onFavorite: (VaultItem) -> Unit, onShare: (VaultItem) -> Unit, onWallpaper: (VaultItem) -> Unit,
-    onCopy: (VaultItem) -> Unit, onEdit: (VaultItem) -> Unit, onAddToAlbum: (VaultItem, String) -> Unit
+    onCopy: (VaultItem) -> Unit, onEdit: (VaultItem) -> Unit, onAddToAlbum: (VaultItem, String) -> Unit,
+    onExport: (VaultItem) -> Unit, onPlayVideo: (VaultItem) -> Unit
 ) {
     var menu by remember { mutableStateOf(false) }
     var details by remember { mutableStateOf(false) }
@@ -651,16 +709,26 @@ private fun MediaViewerDialog(
                         DropdownMenuItem(text = { Text("التفاصيل") }, onClick = { menu = false; details = true })
                         DropdownMenuItem(text = { Text("مشاركة") }, onClick = { menu = false; onShare(item) })
                         DropdownMenuItem(text = { Text("نسخ داخل المعرض") }, onClick = { menu = false; onCopy(item) })
+                        DropdownMenuItem(text = { Text("حفظ نسخة في الهاتف") }, onClick = { menu = false; onExport(item) })
                         DropdownMenuItem(text = { Text("حذف") }, onClick = { menu = false; onDelete(item) })
                     }
                 }
                 Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
-                    if (bitmap != null) Image(bitmap, item.name, Modifier.fillMaxWidth().heightIn(max = 640.dp), contentScale = ContentScale.Fit)
-                    else Text("تعذّر عرض الصورة.", color = Color.White)
+                    if (item.isVideo) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(Icons.Default.PlayCircle, contentDescription = null, tint = Color(0xFFB9A2FF), modifier = Modifier.size(72.dp))
+                            Spacer(Modifier.height(12.dp))
+                            Text("مقطع فيديو محفوظ في معرضك", color = Color.White)
+                            TextButton(onClick = { onPlayVideo(item) }) { Text("تشغيل الفيديو") }
+                        }
+                    } else if (bitmap != null) {
+                        Image(bitmap, item.name, Modifier.fillMaxWidth().heightIn(max = 640.dp), contentScale = ContentScale.Fit)
+                    } else Text("تعذّر عرض الصورة.", color = Color.White)
                 }
                 Text(formatDate(item.capturedAt) + " • " + formatSize(item.size), color = Color(0xFFAAA7B2), style = MaterialTheme.typography.labelSmall, modifier = Modifier.align(Alignment.CenterHorizontally))
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TextButton(onClick = { onEdit(item) }) { Icon(Icons.Default.Edit, null); Text("تعديل") }
+                    if (!item.isVideo && !item.isGif) TextButton(onClick = { onEdit(item) }) { Icon(Icons.Default.Edit, null); Text("تعديل") }
+                    TextButton(onClick = { onExport(item) }) { Icon(Icons.Default.Download, null); Text("حفظ في الهاتف") }
                     TextButton(onClick = { albumPicker = true }) { Icon(Icons.Default.Folder, null); Text("ألبوم") }
                     TextButton(onClick = { onShare(item) }) { Icon(Icons.Default.Share, null); Text("مشاركة") }
                     TextButton(onClick = { details = true }) { Icon(Icons.Default.Info, null); Text("تفاصيل") }
