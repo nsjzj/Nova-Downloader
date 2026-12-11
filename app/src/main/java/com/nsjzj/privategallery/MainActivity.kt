@@ -2,9 +2,16 @@ package com.nsjzj.privategallery
 
 import android.content.ContentResolver
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Matrix
+import android.graphics.Paint
 import android.net.Uri
 import android.os.Bundle
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import androidx.activity.ComponentActivity
@@ -14,51 +21,22 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.filled.Image as ImageIcon
-import androidx.compose.material.icons.filled.PlayCircle
-import androidx.compose.material.icons.filled.VideoLibrary
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,10 +46,15 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
 import java.io.File
 import java.io.FileOutputStream
+import java.text.DateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -80,447 +63,778 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 private data class VaultItem(
-    val id: String,
-    val name: String,
-    val mimeType: String,
-    val size: Long,
-    val addedAt: Long
+    val id: String, val name: String, val mimeType: String, val size: Long, val addedAt: Long,
+    val capturedAt: Long = addedAt, val deletedAt: Long = 0L, val favorite: Boolean = false,
+    val width: Int = 0, val height: Int = 0, val albumIds: List<String> = emptyList(),
+    val updatedAt: Long = addedAt
 ) {
-    val isVideo: Boolean get() = mimeType.startsWith("video/")
+    val isVideo get() = mimeType.startsWith("video/")
+    val isGif get() = mimeType.equals("image/gif", true) || name.endsWith(".gif", true)
+    val isHighResolution get() = width.toLong() * height.toLong() >= 8_000_000L
 }
+private data class GalleryAlbum(val id: String, val name: String)
+private data class ImageEdits(
+    val rotation: Float, val crop: String, val brightness: Float, val exposure: Float,
+    val contrast: Float, val saturation: Float, val flipH: Boolean, val flipV: Boolean
+)
 
 class MainActivity : ComponentActivity() {
     private val preferences by lazy { getSharedPreferences("private_gallery", MODE_PRIVATE) }
     private var mediaItems by mutableStateOf<List<VaultItem>>(emptyList())
-    private var importNotice by mutableStateOf<String?>(null)
-    private lateinit var mediaPicker: androidx.activity.result.ActivityResultLauncher<PickVisualMediaRequest>
+    private var albums by mutableStateOf<List<GalleryAlbum>>(emptyList())
+    private var notice by mutableStateOf<String?>(null)
+    private lateinit var picker: androidx.activity.result.ActivityResultLauncher<PickVisualMediaRequest>
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        purgeExpiredTrash()
         mediaItems = loadItems()
-        mediaPicker = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(100)) { selected ->
-            if (selected.isNotEmpty()) importSelected(selected)
+        albums = loadAlbums()
+        picker = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(100)) {
+            if (it.isNotEmpty()) importSelected(it)
         }
         setContent {
             PrivateGalleryTheme {
                 GalleryScreen(
-                    items = mediaItems,
-                    notice = importNotice,
-                    onAdd = {
-                        mediaPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
-                    },
-                    onDelete = ::deleteItem,
-                    onOpenVideo = ::openVideo
+                    mediaItems, albums, notice,
+                    onAdd = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
+                    onTrash = ::moveToTrash, onRestore = ::restoreItem, onDeleteForever = ::deleteForever,
+                    onFavorite = ::toggleFavorite, onOpenVideo = ::openVideo, onShare = ::shareItem,
+                    onWallpaper = ::setWallpaper, onCopy = ::copyItem, onSaveEdits = ::saveEdits,
+                    onAddToAlbum = ::addToAlbum, onCreateAlbum = ::createAlbum,
+                    onDeleteAlbum = ::deleteAlbum, onClearTrash = ::clearTrash
                 )
             }
         }
     }
 
     private fun importSelected(uris: List<Uri>) {
-        importNotice = "جارٍ نسخ الملفات إلى المساحة الخاصة…"
+        notice = "جارٍ حفظ الملفات في المساحة الخاصة…"
         lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) { copyIntoVault(uris) }
+            val result = withContext(Dispatchers.IO) { copyToVault(uris) }
             mediaItems = loadItems()
-            importNotice = when {
-                result.first > 0 && result.second == 0 ->
-                    "تم حفظ " + result.first + " ملف. تأكد من ظهوره هنا قبل حذف الأصل من الاستوديو."
-                result.first > 0 ->
-                    "تم حفظ " + result.first + " ملف، وتعذّر نسخ " + result.second + "."
-                else -> "ما قدرنا نحفظ الملفات المحددة. حاول مرة ثانية."
-            }
+            notice = if (result.first > 0) {
+                "تم حفظ " + result.first + " ملف. افتحه هنا للتأكد قبل حذف الأصل من الاستوديو." +
+                    if (result.second > 0) " تعذّر نسخ " + result.second + " ملف." else ""
+            } else "ما قدرنا نحفظ الملفات المحددة. حاول مرة ثانية."
         }
     }
 
-    private fun copyIntoVault(uris: List<Uri>): Pair<Int, Int> {
-        val directory = File(filesDir, "vault").apply { mkdirs() }
+    private fun copyToVault(uris: List<Uri>): Pair<Int, Int> {
+        val folder = File(filesDir, "vault").apply { mkdirs() }
+        val values = loadItems().toMutableList()
         var copied = 0
         var failed = 0
-        val current = loadItems()
         uris.forEach { uri ->
-            var destination: File? = null
+            var target: File? = null
             try {
                 val mime = contentResolver.getType(uri) ?: "application/octet-stream"
                 if (!mime.startsWith("image/") && !mime.startsWith("video/")) {
-                    failed++
-                    return@forEach
+                    failed++; return@forEach
                 }
-                val originalName = queryDisplayName(contentResolver, uri)
-                val extension = originalName.substringAfterLast('.', "").takeIf { it.length in 1..8 }
+                val name = displayName(contentResolver, uri)
+                val ext = name.substringAfterLast('.', "").takeIf { it.length in 1..8 }
                     ?: MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
                     ?: if (mime.startsWith("video/")) "mp4" else "jpg"
                 val id = UUID.randomUUID().toString()
-                val target = File(directory, id + "." + extension)
-                destination = target
-                val input = contentResolver.openInputStream(uri)
-                    ?: throw IllegalStateException("Unable to open selected media")
-                input.use { source ->
-                    FileOutputStream(target).use { output -> source.copyTo(output) }
+                target = File(folder, "$id.$ext")
+                val input = contentResolver.openInputStream(uri) ?: throw IllegalStateException()
+                input.use { src -> FileOutputStream(target!!).use { out -> src.copyTo(out) } }
+                if (target!!.length() == 0L) {
+                    target!!.delete(); failed++; return@forEach
                 }
-                if (target.length() == 0L) {
-                    target.delete()
-                    failed++
-                    return@forEach
-                }
-                current.add(
-                    VaultItem(
-                        id = id,
-                        name = originalName.ifBlank { "ملف " + (copied + 1) },
-                        mimeType = mime,
-                        size = target.length(),
-                        addedAt = System.currentTimeMillis()
-                    )
-                )
+                val dims = dimensions(target!!)
+                val now = System.currentTimeMillis()
+                values.add(VaultItem(
+                    id, name.ifBlank { "ملف " + (copied + 1) }, mime, target!!.length(), now,
+                    capturedAt(uri, mime).takeIf { it > 0L } ?: now, width = dims.first, height = dims.second
+                ))
                 copied++
             } catch (_: Exception) {
-                destination?.delete()
-                failed++
+                target?.delete(); failed++
             }
         }
-        saveItems(current)
+        saveItems(values)
         return copied to failed
     }
 
-    private fun queryDisplayName(resolver: ContentResolver, uri: Uri): String {
-        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-            if (cursor.moveToFirst()) {
-                val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (index >= 0) return cursor.getString(index) ?: "ملف"
+    private fun displayName(resolver: ContentResolver, uri: Uri): String {
+        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) {
+                val i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (i >= 0) return c.getString(i) ?: "ملف"
             }
         }
         return "ملف"
     }
 
-    private fun loadItems(): MutableList<VaultItem> {
-        val json = preferences.getString("items", "[]") ?: "[]"
-        val parsed = runCatching { JSONArray(json) }.getOrNull() ?: JSONArray()
-        val result = mutableListOf<VaultItem>()
-        for (index in 0 until parsed.length()) {
-            val entry = parsed.optJSONObject(index) ?: continue
-            val item = VaultItem(
-                id = entry.optString("id"),
-                name = entry.optString("name", "ملف"),
-                mimeType = entry.optString("mimeType"),
-                size = entry.optLong("size"),
-                addedAt = entry.optLong("addedAt")
-            )
-            if (item.id.isNotBlank() && fileFor(item).isFile) result.add(item)
-        }
-        return result.sortedByDescending { it.addedAt }.toMutableList()
-    }
+    private fun capturedAt(uri: Uri, mime: String): Long = runCatching {
+        val col = if (mime.startsWith("video/")) MediaStore.Video.VideoColumns.DATE_TAKEN
+        else MediaStore.Images.ImageColumns.DATE_TAKEN
+        contentResolver.query(uri, arrayOf(col), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getLong(c.getColumnIndexOrThrow(col)) else 0L
+        } ?: 0L
+    }.getOrDefault(0L)
 
-    private fun saveItems(items: List<VaultItem>) {
-        val array = JSONArray()
-        items.forEach { item ->
-            array.put(
-                JSONObject()
-                    .put("id", item.id)
-                    .put("name", item.name)
-                    .put("mimeType", item.mimeType)
-                    .put("size", item.size)
-                    .put("addedAt", item.addedAt)
-            )
-        }
-        preferences.edit().putString("items", array.toString()).apply()
+    private fun dimensions(file: File): Pair<Int, Int> {
+        if (file.extension.lowercase(Locale.ROOT) in listOf("mp4", "mkv", "webm", "mov", "3gp")) return 0 to 0
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, o)
+        return o.outWidth.coerceAtLeast(0) to o.outHeight.coerceAtLeast(0)
     }
 
     private fun fileFor(item: VaultItem): File {
-        val directory = File(filesDir, "vault")
-        return directory.listFiles()?.firstOrNull { it.name.startsWith(item.id + ".") }
-            ?: File(directory, item.id)
+        val dir = File(filesDir, "vault")
+        return dir.listFiles()?.firstOrNull { it.name.startsWith(item.id + ".") } ?: File(dir, item.id)
     }
 
-    private fun deleteItem(item: VaultItem) {
-        fileFor(item).delete()
-        mediaItems = loadItems()
-        saveItems(mediaItems)
-        importNotice = "تم حذف الملف من المساحة الخاصة فقط."
-    }
-
-    private fun openVideo(item: VaultItem) {
-        val file = fileFor(item)
-        if (!file.isFile) {
-            importNotice = "الملف غير موجود."
-            return
+    private fun loadItems(): MutableList<VaultItem> {
+        val array = runCatching { JSONArray(preferences.getString("items", "[]") ?: "[]") }.getOrNull() ?: JSONArray()
+        val list = mutableListOf<VaultItem>()
+        for (i in 0 until array.length()) {
+            val o = array.optJSONObject(i) ?: continue
+            val aa = o.optJSONArray("albumIds") ?: JSONArray()
+            val item = VaultItem(
+                id = o.optString("id"), name = o.optString("name", "ملف"), mimeType = o.optString("mimeType"),
+                size = o.optLong("size"), addedAt = o.optLong("addedAt"),
+                capturedAt = o.optLong("capturedAt", o.optLong("addedAt")), deletedAt = o.optLong("deletedAt"),
+                favorite = o.optBoolean("favorite"), width = o.optInt("width"), height = o.optInt("height"),
+                albumIds = (0 until aa.length()).mapNotNull { aa.optString(it).takeIf(String::isNotBlank) },
+                updatedAt = o.optLong("updatedAt", o.optLong("addedAt"))
+            )
+            if (item.id.isNotBlank() && fileFor(item).isFile) list.add(item)
         }
+        return list.sortedByDescending { if (it.deletedAt > 0L) it.deletedAt else it.addedAt }.toMutableList()
+    }
+
+    private fun saveItems(list: List<VaultItem>) {
+        val a = JSONArray()
+        list.forEach { item ->
+            val aa = JSONArray()
+            item.albumIds.forEach { aa.put(it) }
+            a.put(JSONObject().put("id", item.id).put("name", item.name).put("mimeType", item.mimeType)
+                .put("size", item.size).put("addedAt", item.addedAt).put("capturedAt", item.capturedAt)
+                .put("deletedAt", item.deletedAt).put("favorite", item.favorite).put("width", item.width)
+                .put("height", item.height).put("albumIds", aa).put("updatedAt", item.updatedAt))
+        }
+        preferences.edit().putString("items", a.toString()).apply()
+    }
+
+    private fun loadAlbums(): List<GalleryAlbum> {
+        val a = runCatching { JSONArray(preferences.getString("albums", "[]") ?: "[]") }.getOrNull() ?: JSONArray()
+        return (0 until a.length()).mapNotNull {
+            val o = a.optJSONObject(it) ?: return@mapNotNull null
+            val id = o.optString("id"); val name = o.optString("name")
+            if (id.isBlank() || name.isBlank()) null else GalleryAlbum(id, name)
+        }
+    }
+
+    private fun saveAlbums(list: List<GalleryAlbum>) {
+        val a = JSONArray()
+        list.forEach { a.put(JSONObject().put("id", it.id).put("name", it.name)) }
+        preferences.edit().putString("albums", a.toString()).apply()
+        albums = list
+    }
+
+    private fun updateItem(updated: VaultItem) {
+        saveItems(loadItems().map { if (it.id == updated.id) updated else it })
+        mediaItems = loadItems()
+    }
+    private fun moveToTrash(item: VaultItem) {
+        updateItem(item.copy(deletedAt = System.currentTimeMillis()))
+        notice = "نُقل الملف إلى المحذوفة مؤخراً. يمكنك استعادته خلال 30 يوماً."
+    }
+    private fun restoreItem(item: VaultItem) {
+        updateItem(item.copy(deletedAt = 0L))
+        notice = "تمت استعادة الملف."
+    }
+    private fun deleteForever(item: VaultItem) {
+        fileFor(item).delete()
+        saveItems(loadItems().filterNot { it.id == item.id })
+        mediaItems = loadItems()
+    }
+    private fun clearTrash() {
+        loadItems().filter { it.deletedAt > 0L }.forEach { fileFor(it).delete() }
+        saveItems(loadItems().filter { it.deletedAt == 0L })
+        mediaItems = loadItems()
+        notice = "تم إفراغ المحذوفات نهائياً."
+    }
+    private fun purgeExpiredTrash() {
+        val expired = loadItems().filter { it.deletedAt > 0L && System.currentTimeMillis() - it.deletedAt > 30L * 86400000L }
+        if (expired.isNotEmpty()) {
+            expired.forEach { fileFor(it).delete() }
+            saveItems(loadItems().filterNot { x -> expired.any { it.id == x.id } })
+        }
+    }
+    private fun toggleFavorite(item: VaultItem) = updateItem(item.copy(favorite = !item.favorite))
+    private fun addToAlbum(item: VaultItem, id: String) {
+        if (id !in item.albumIds) updateItem(item.copy(albumIds = item.albumIds + id))
+        notice = "تمت إضافته إلى الألبوم."
+    }
+    private fun createAlbum(raw: String) {
+        val name = raw.trim()
+        if (name.isBlank() || albums.any { it.name.equals(name, true) }) return
+        saveAlbums(albums + GalleryAlbum(UUID.randomUUID().toString(), name))
+        notice = "تم إنشاء الألبوم."
+    }
+    private fun deleteAlbum(album: GalleryAlbum) {
+        saveAlbums(albums.filterNot { it.id == album.id })
+        saveItems(loadItems().map { it.copy(albumIds = it.albumIds - album.id) })
+        mediaItems = loadItems()
+    }
+    private fun copyItem(item: VaultItem) {
+        lifecycleScope.launch {
+            val duplicate = withContext(Dispatchers.IO) {
+                runCatching {
+                    val original = fileFor(item)
+                    val id = UUID.randomUUID().toString()
+                    val target = File(File(filesDir, "vault").apply { mkdirs() }, "$id.${source.extension}")
+                    original.inputStream().use { input -> target.outputStream().use { output -> input.copyTo(output) } }
+                    val base = item.name.substringBeforeLast('.', item.name)
+                    val ext = item.name.substringAfterLast('.', "")
+                    item.copy(
+                        id = id, name = base + " - نسخة" + if (ext.isBlank()) "" else ".$ext",
+                        size = target.length(), addedAt = System.currentTimeMillis(), capturedAt = System.currentTimeMillis(),
+                        favorite = false, deletedAt = 0L, albumIds = emptyList()
+                    )
+                }.getOrNull()
+            }
+            if (duplicate != null) {
+                saveItems(loadItems() + duplicate); mediaItems = loadItems(); notice = "تم إنشاء نسخة داخل المعرض."
+            } else notice = "تعذّر نسخ الملف."
+        }
+    }
+    private fun openVideo(item: VaultItem) {
         runCatching {
-            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", fileFor(item))
             val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, item.mimeType)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                setDataAndType(uri, item.mimeType); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             startActivity(Intent.createChooser(intent, "تشغيل الفيديو"))
-        }.onFailure {
-            importNotice = "ما حصلنا تطبيقاً لتشغيل هذا الفيديو."
+        }.onFailure { notice = "ما حصلنا تطبيقاً لتشغيل الفيديو." }
+    }
+    private fun shareItem(item: VaultItem) {
+        runCatching {
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", fileFor(item))
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = item.mimeType; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(intent, "مشاركة الملف"))
+        }.onFailure { notice = "تعذّرت مشاركة الملف." }
+    }
+    private fun setWallpaper(item: VaultItem) {
+        if (item.isVideo) { notice = "الخلفية متاحة للصور فقط."; return }
+        runCatching {
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", fileFor(item))
+            val intent = Intent(Intent.ACTION_ATTACH_DATA).apply {
+                setDataAndType(uri, item.mimeType); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION); putExtra("mimeType", item.mimeType)
+            }
+            startActivity(Intent.createChooser(intent, "تعيين كخلفية"))
+        }.onFailure { notice = "ما قدرنا نفتح أداة تعيين الخلفية." }
+    }
+
+    private fun saveEdits(item: VaultItem, edits: ImageEdits) {
+        if (item.isGif || item.isVideo) { notice = "تعديل GIF والفيديو غير متاح حالياً."; return }
+        notice = "جارٍ حفظ التعديلات…"
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val target = fileFor(item)
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(target.absolutePath, bounds)
+                    var sample = 1
+                    while (bounds.outWidth / sample > 3500 || bounds.outHeight / sample > 3500) sample *= 2
+                    val bmp = BitmapFactory.decodeFile(target.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
+                        ?: throw IllegalStateException("decode failed")
+                    val edited = renderEdits(bmp, edits)
+                    val format = when (item.mimeType.lowercase(Locale.ROOT)) {
+                        "image/png" -> Bitmap.CompressFormat.PNG
+                        "image/webp" -> Bitmap.CompressFormat.WEBP
+                        else -> Bitmap.CompressFormat.JPEG
+                    }
+                    val temp = File(target.parentFile, target.name + ".tmp")
+                    FileOutputStream(temp).use { if (!edited.compress(format, 94, it)) throw IllegalStateException("save failed") }
+                    if (!temp.renameTo(target)) { temp.copyTo(target, overwrite = true); temp.delete() }
+                    val d = dimensions(target)
+                    bmp.recycle(); edited.recycle()
+                    item.copy(size = target.length(), width = d.first, height = d.second, updatedAt = System.currentTimeMillis())
+                }.getOrNull()
+            }
+            if (result != null) {
+                updateItem(result); notice = "تم حفظ تعديلات الصورة."
+            } else notice = "تعذّر حفظ التعديلات."
         }
+    }
+
+    private fun renderEdits(src: Bitmap, e: ImageEdits): Bitmap {
+        val matrix = Matrix().apply {
+            postScale(if (e.flipH) -1f else 1f, if (e.flipV) -1f else 1f)
+            postRotate(e.rotation)
+        }
+        val rotated = Bitmap.createBitmap(src, 0, 0, src.width, src.height, matrix, true)
+        val ratio = when (e.crop) { "1:1" -> 1f; "4:3" -> 4f / 3f; "16:9" -> 16f / 9f; else -> rotated.width.toFloat() / rotated.height }
+        var w = rotated.width; var h = rotated.height
+        if (w.toFloat() / h > ratio) w = (h * ratio).toInt().coerceAtLeast(1) else h = (w / ratio).toInt().coerceAtLeast(1)
+        val x = (rotated.width - w) / 2; val y = (rotated.height - h) / 2
+        val cropped = if (w != rotated.width || h != rotated.height) Bitmap.createBitmap(rotated, x, y, w, h) else rotated
+        val c = e.contrast.coerceIn(0.5f, 1.8f)
+        val offset = e.brightness * 255f + e.exposure * 64f + 128f * (1f - c)
+        val cm = ColorMatrix().apply {
+            setSaturation(e.saturation.coerceIn(0f, 2f))
+            postConcat(ColorMatrix(floatArrayOf(c,0f,0f,0f,offset, 0f,c,0f,0f,offset, 0f,0f,c,0f,offset, 0f,0f,0f,1f,0f)))
+        }
+        val out = Bitmap.createBitmap(cropped.width, cropped.height, Bitmap.Config.ARGB_8888)
+        Canvas(out).drawBitmap(cropped, 0f, 0f, Paint(Paint.ANTI_ALIAS_FLAG).apply { colorFilter = ColorMatrixColorFilter(cm) })
+        if (rotated !== src && rotated !== cropped) rotated.recycle()
+        if (cropped !== rotated && cropped !== src) cropped.recycle()
+        return out
     }
 }
 
 private fun formatSize(bytes: Long): String {
     val mb = bytes / (1024.0 * 1024.0)
-    return if (mb >= 1024) String.format("%.1f GB", mb / 1024.0)
-    else if (mb >= 1) String.format("%.1f MB", mb)
-    else String.format("%.0f KB", bytes / 1024.0)
+    return if (mb >= 1024) String.format(Locale.US, "%.1f GB", mb / 1024.0)
+    else if (mb >= 1) String.format(Locale.US, "%.1f MB", mb)
+    else String.format(Locale.US, "%.0f KB", bytes / 1024.0)
+}
+private fun formatDate(time: Long) = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(time))
+private fun sampleBitmap(file: File, maxEdge: Int): Bitmap? {
+    if (!file.isFile) return null
+    val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.absolutePath, o)
+    var sample = 1
+    while (o.outWidth / sample > maxEdge || o.outHeight / sample > maxEdge) sample *= 2
+    return BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
 }
 
 @Composable
 private fun PrivateGalleryTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = Color(0xFFB9A2FF),
-            onPrimary = Color(0xFF24164A),
-            secondary = Color(0xFF9DD8D0),
-            background = Color(0xFF0B0D12),
-            surface = Color(0xFF151923),
-            surfaceVariant = Color(0xFF222837),
-            onBackground = Color(0xFFF3F0FA),
-            onSurface = Color(0xFFF3F0FA)
-        ),
-        content = content
-    )
+    MaterialTheme(colorScheme = darkColorScheme(
+        primary = Color(0xFFB9A2FF), onPrimary = Color(0xFF24164A), secondary = Color(0xFF9DD8D0),
+        background = Color(0xFF08090C), surface = Color(0xFF171719), surfaceVariant = Color(0xFF29292C),
+        onBackground = Color(0xFFF3F0FA), onSurface = Color(0xFFF3F0FA)
+    ), content = content)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun GalleryScreen(
-    items: List<VaultItem>,
-    notice: String?,
-    onAdd: () -> Unit,
-    onDelete: (VaultItem) -> Unit,
-    onOpenVideo: (VaultItem) -> Unit
+    items: List<VaultItem>, albums: List<GalleryAlbum>, notice: String?, onAdd: () -> Unit,
+    onTrash: (VaultItem) -> Unit, onRestore: (VaultItem) -> Unit, onDeleteForever: (VaultItem) -> Unit,
+    onFavorite: (VaultItem) -> Unit, onOpenVideo: (VaultItem) -> Unit, onShare: (VaultItem) -> Unit,
+    onWallpaper: (VaultItem) -> Unit, onCopy: (VaultItem) -> Unit, onSaveEdits: (VaultItem, ImageEdits) -> Unit,
+    onAddToAlbum: (VaultItem, String) -> Unit, onCreateAlbum: (String) -> Unit,
+    onDeleteAlbum: (GalleryAlbum) -> Unit, onClearTrash: () -> Unit
 ) {
     var filter by remember { mutableStateOf("all") }
-    var selectedForDelete by remember { mutableStateOf<VaultItem?>(null) }
+    var sort by remember { mutableStateOf("capture") }
+    var view by remember { mutableStateOf("grid") }
+    var searchOpen by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    var menu by remember { mutableStateOf(false) }
+    var trashOpen by remember { mutableStateOf(false) }
+    var storageOpen by remember { mutableStateOf(false) }
+    var albumManager by remember { mutableStateOf(false) }
+    var createAlbum by remember { mutableStateOf(false) }
+    var selectedAlbum by remember { mutableStateOf<String?>(null) }
     var preview by remember { mutableStateOf<VaultItem?>(null) }
-    val visibleItems = items.filter {
-        when (filter) {
-            "images" -> !it.isVideo
-            "videos" -> it.isVideo
+    var editor by remember { mutableStateOf<VaultItem?>(null) }
+
+    val active = items.filter { it.deletedAt == 0L }
+    val deleted = items.filter { it.deletedAt > 0L }
+    val bytes = items.sumOf { it.size }
+    val albumTitle = albums.firstOrNull { it.id == selectedAlbum }?.name
+    val shown = active.filter { item ->
+        val typeMatch = when (filter) {
+            "images" -> !item.isVideo
+            "videos" -> item.isVideo
+            "favorites" -> item.favorite
+            "gif" -> item.isGif
+            "highres" -> item.isHighResolution
             else -> true
         }
-    }
-    val totalSize = items.sumOf { it.size }
+        typeMatch && (selectedAlbum == null || selectedAlbum in item.albumIds) &&
+            (query.isBlank() || item.name.contains(query, true) || item.mimeType.contains(query, true))
+    }.let { if (sort == "added") it.sortedByDescending { x -> x.addedAt } else it.sortedByDescending { x -> x.capturedAt } }
 
     Scaffold(
-        containerColor = Color(0xFF0B0D12),
+        containerColor = Color(0xFF08090C),
         topBar = {
             TopAppBar(
                 title = {
                     Column {
                         Text("معرضي الخاص", fontWeight = FontWeight.Bold)
-                        Text("ملفاتك محفوظة داخل التطبيق", style = MaterialTheme.typography.labelSmall, color = Color(0xFFA8A5B3))
+                        Text(albumTitle ?: "صورك وفيديوهاتك في مكان واحد", style = MaterialTheme.typography.labelSmall, color = Color(0xFFA8A5B3))
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color(0xFF0B0D12),
-                    titleContentColor = Color(0xFFF3F0FA)
-                )
+                actions = {
+                    IconButton(onClick = { searchOpen = !searchOpen; if (!searchOpen) query = "" }) { Icon(Icons.Default.Search, "بحث") }
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "المزيد") }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text("المحذوفة مؤخراً (" + deleted.size + ")") }, onClick = { trashOpen = true; menu = false })
+                        DropdownMenuItem(text = { Text(if (sort == "capture") "الفرز حسب تاريخ الإضافة" else "الفرز حسب تاريخ الالتقاط") }, onClick = {
+                            sort = if (sort == "capture") "added" else "capture"; menu = false
+                        })
+                        DropdownMenuItem(text = { Text(if (view == "grid") "عرض كقائمة" else "عرض كشبكة") }, onClick = {
+                            view = if (view == "grid") "list" else "grid"; menu = false
+                        })
+                        DropdownMenuItem(text = { Text("إدارة الألبومات") }, onClick = { albumManager = true; menu = false })
+                        DropdownMenuItem(text = { Text("تفريغ المساحة") }, onClick = { storageOpen = true; menu = false })
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF08090C), titleContentColor = Color.White)
             )
         },
         floatingActionButton = {
             ExtendedFloatingActionButton(
-                onClick = onAdd,
-                icon = { Icon(Icons.Default.Add, contentDescription = null) },
-                text = { Text("إضافة صور وفيديو") },
-                containerColor = Color(0xFFB9A2FF),
-                contentColor = Color(0xFF24164A)
+                onClick = onAdd, icon = { Icon(Icons.Default.Add, null) }, text = { Text("إضافة صور وفيديو") },
+                containerColor = Color(0xFFB9A2FF), contentColor = Color(0xFF24164A)
             )
         }
     ) { padding ->
-        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            if (searchOpen) OutlinedTextField(
+                value = query, onValueChange = { query = it },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp),
+                label = { Text("ابحث عن صورة أو فيديو") }, singleLine = true
+            )
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SummaryCard(Modifier.weight(1f), "الملفات", active.size.toString()) { Icon(Icons.Default.ImageIcon, null) }
+                SummaryCard(Modifier.weight(1f), "المساحة", formatSize(bytes)) { Icon(Icons.Default.VideoLibrary, null) }
+            }
+            if (!notice.isNullOrBlank()) Text(notice, color = Color(0xFFBEB2E8), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 18.dp, vertical = 5.dp))
+            LazyRow(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 7.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item { FilterChip(selected = filter == "all", onClick = { filter = "all" }, label = { Text("الكل") }) }
+                item { FilterChip(selected = filter == "images", onClick = { filter = "images" }, label = { Text("الصور") }) }
+                item { FilterChip(selected = filter == "videos", onClick = { filter = "videos" }, label = { Text("الفيديو") }) }
+                item { FilterChip(selected = filter == "favorites", onClick = { filter = "favorites" }, label = { Text("المفضلة") }) }
+                item { FilterChip(selected = filter == "gif", onClick = { filter = "gif" }, label = { Text("GIF") }) }
+                item { FilterChip(selected = filter == "highres", onClick = { filter = "highres" }, label = { Text("عالي الدقة") }) }
+            }
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("الألبومات", color = Color(0xFFA8A5B3), style = MaterialTheme.typography.labelMedium)
+                TextButton(onClick = { createAlbum = true }) { Icon(Icons.Default.Add, null, Modifier.size(16.dp)); Text("إنشاء") }
+            }
+            if (albums.isNotEmpty()) LazyRow(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item { FilterChip(selected = selectedAlbum == null, onClick = { selectedAlbum = null }, label = { Text("الكل") }) }
+                items(albums, key = { it.id }) { album ->
+                    FilterChip(selected = selectedAlbum == album.id, onClick = {
+                        selectedAlbum = if (selectedAlbum == album.id) null else album.id
+                    }, label = { Text(album.name) }, leadingIcon = { Icon(Icons.Default.Folder, null, Modifier.size(16.dp)) })
+                }
+            }
+            if (shown.isEmpty()) EmptyGallery(onAdd, if (active.isEmpty()) "المعرض فاضي حالياً" else "ما حصلنا ملفات تطابق اختيارك")
+            else if (view == "grid") LazyVerticalGrid(
+                columns = GridCells.Fixed(2), modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                SummaryCard(Modifier.weight(1f), "الملفات", items.size.toString()) {
-                    Icon(Icons.Default.ImageIcon, contentDescription = null)
-                }
-                SummaryCard(Modifier.weight(1f), "المساحة", formatSize(totalSize)) {
-                    Icon(Icons.Default.VideoLibrary, contentDescription = null)
-                }
-            }
-            if (!notice.isNullOrBlank()) {
-                Text(
-                    notice,
-                    color = Color(0xFFBEB2E8),
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp)
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                items(shown, key = { it.id }) { item -> MediaTile(item) {
+                    if (item.isVideo) onOpenVideo(item) else preview = item
+                } }
+            } else LazyColumn(
+                Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 112.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                FilterChip(selected = filter == "all", onClick = { filter = "all" }, label = { Text("الكل") })
-                FilterChip(selected = filter == "images", onClick = { filter = "images" }, label = { Text("الصور") })
-                FilterChip(selected = filter == "videos", onClick = { filter = "videos" }, label = { Text("الفيديو") })
-            }
-            if (visibleItems.isEmpty()) {
-                EmptyGallery(onAdd)
-            } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(2),
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    items(visibleItems, key = { it.id }) { item ->
-                        MediaTile(
-                            item = item,
-                            onClick = { if (item.isVideo) onOpenVideo(item) else preview = item },
-                            onDelete = { selectedForDelete = item }
-                        )
-                    }
-                }
+                items(shown, key = { it.id }) { item -> MediaListRow(item) {
+                    if (item.isVideo) onOpenVideo(item) else preview = item
+                } }
             }
         }
-    }
-
-    selectedForDelete?.let { item ->
-        AlertDialog(
-            onDismissRequest = { selectedForDelete = null },
-            title = { Text("حذف من المعرض الخاص؟") },
-            text = { Text("سيتم حذف النسخة الموجودة داخل التطبيق فقط، ولن يتأثر الملف الأصلي في الاستوديو.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    onDelete(item)
-                    selectedForDelete = null
-                }) { Text("حذف") }
-            },
-            dismissButton = { TextButton(onClick = { selectedForDelete = null }) { Text("إلغاء") } }
-        )
     }
 
     preview?.let { item ->
-        val file = FileForUi(item)
-        val bitmap = remember(item.id) {
-            runCatching { BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap() }.getOrNull()
-        }
-        AlertDialog(
-            onDismissRequest = { preview = null },
-            confirmButton = { TextButton(onClick = { preview = null }) { Text("إغلاق") } },
-            title = { Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            text = {
-                if (bitmap != null) {
-                    Image(bitmap, contentDescription = item.name, modifier = Modifier.fillMaxWidth(), contentScale = ContentScale.Fit)
-                } else Text("تعذّر عرض الصورة.")
-            },
-            containerColor = Color(0xFF171B25)
-        )
+        MediaViewerDialog(item, albums, onClose = { preview = null }, onDelete = { onTrash(it); preview = null },
+            onFavorite = onFavorite, onShare = onShare, onWallpaper = onWallpaper, onCopy = onCopy,
+            onEdit = { editor = it; preview = null }, onAddToAlbum = onAddToAlbum)
+    }
+    editor?.let { item -> ImageEditorDialog(item, onClose = { editor = null }) { onSaveEdits(item, it); editor = null } }
+    if (trashOpen) TrashDialog(deleted, { trashOpen = false }, onRestore, onDeleteForever, onClearTrash)
+    if (storageOpen) StorageDialog(active.size, deleted.size, bytes, { storageOpen = false }) {
+        onClearTrash(); storageOpen = false
+    }
+    if (createAlbum) CreateAlbumDialog({ createAlbum = false }) { onCreateAlbum(it); createAlbum = false }
+    if (albumManager) AlbumManagerDialog(albums, active, { albumManager = false }) {
+        onDeleteAlbum(it); if (selectedAlbum == it.id) selectedAlbum = null
     }
 }
 
 @Composable
-private fun SummaryCard(
-    modifier: Modifier,
-    title: String,
-    value: String,
-    icon: @Composable () -> Unit
-) {
-    Card(
-        modifier = modifier,
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF171B25))
-    ) {
-        Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun SummaryCard(modifier: Modifier, title: String, value: String, icon: @Composable () -> Unit) {
+    Card(modifier, shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF171719))) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Surface(shape = CircleShape, color = Color(0xFF2A2540), modifier = Modifier.size(38.dp)) {
                 Box(contentAlignment = Alignment.Center) { icon() }
             }
             Spacer(Modifier.width(10.dp))
-            Column {
-                Text(title, color = Color(0xFFA8A5B3), style = MaterialTheme.typography.labelMedium)
-                Text(value, color = Color.White, fontWeight = FontWeight.Bold)
-            }
+            Column { Text(title, color = Color(0xFFA8A5B3), style = MaterialTheme.typography.labelMedium); Text(value, color = Color.White, fontWeight = FontWeight.Bold) }
         }
     }
 }
 
 @Composable
-private fun EmptyGallery(onAdd: () -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 28.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Surface(shape = CircleShape, color = Color(0xFF211D31), modifier = Modifier.size(82.dp)) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.ImageIcon, contentDescription = null, tint = Color(0xFFB9A2FF), modifier = Modifier.size(38.dp))
-            }
-        }
-        Spacer(Modifier.height(18.dp))
-        Text("المعرض فاضي حالياً", color = Color.White, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(6.dp))
-        Text(
-            "اضغط على زر الإضافة واختر الصور أو الفيديوهات من الاستوديو.",
-            color = Color(0xFFA8A5B3),
-            style = MaterialTheme.typography.bodyMedium
-        )
+private fun EmptyGallery(onAdd: () -> Unit, message: String) {
+    Column(Modifier.fillMaxSize().padding(26.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(Icons.Default.ImageIcon, null, tint = Color(0xFFB9A2FF), modifier = Modifier.size(60.dp))
         Spacer(Modifier.height(16.dp))
+        Text(message, color = Color.White, fontWeight = FontWeight.Bold)
+        Text("اختر الصور أو الفيديوهات من الاستوديو لإضافتها.", color = Color(0xFFA8A5B3), modifier = Modifier.padding(top = 6.dp))
         TextButton(onClick = onAdd) { Text("اختيار ملفات") }
     }
 }
 
 @Composable
-private fun MediaTile(
-    item: VaultItem,
-    onClick: () -> Unit,
-    onDelete: () -> Unit
-) {
-    val file = FileForUi(item)
-    val bitmap = remember(item.id) {
-        if (item.isVideo) null else runCatching {
-            BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap()
-        }.getOrNull()
+private fun MediaThumbnail(item: VaultItem, modifier: Modifier = Modifier) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val file = remember(item.id) { File(context.filesDir, "vault").listFiles()?.firstOrNull { it.name.startsWith(item.id + ".") } }
+    val image = remember(item.id, item.size, item.updatedAt) { if (item.isVideo || file == null) null else sampleBitmap(file, 640)?.asImageBitmap() }
+    Box(modifier.background(Color(0xFF25252A)), contentAlignment = Alignment.Center) {
+        if (image != null) Image(image, item.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        else Icon(if (item.isVideo) Icons.Default.PlayCircle else Icons.Default.ImageIcon, null, tint = Color(0xFFB9A2FF), modifier = Modifier.size(48.dp))
+        if (item.isVideo || item.isGif) Surface(Modifier.align(Alignment.BottomStart).padding(7.dp), color = Color(0xAA090A0F), shape = RoundedCornerShape(8.dp)) {
+            Text(if (item.isVideo) "فيديو" else "GIF", color = Color.White, modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp), style = MaterialTheme.typography.labelSmall)
+        }
     }
-    Card(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF171B25))
-    ) {
+}
+
+@Composable
+private fun MediaTile(item: VaultItem, onClick: () -> Unit) {
+    Card(Modifier.fillMaxWidth().clickable(onClick = onClick), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF171719))) {
         Column {
-            Box(
-                modifier = Modifier.fillMaxWidth().aspectRatio(1.05f).background(Color(0xFF252B38)),
-                contentAlignment = Alignment.Center
-            ) {
-                if (bitmap != null) {
-                    Image(bitmap, contentDescription = item.name, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                } else {
-                    Icon(
-                        if (item.isVideo) Icons.Default.PlayCircle else Icons.Default.ImageIcon,
-                        contentDescription = null,
-                        tint = Color(0xFFB9A2FF),
-                        modifier = Modifier.size(54.dp)
-                    )
-                }
-                if (item.isVideo) {
-                    Surface(
-                        modifier = Modifier.align(Alignment.BottomStart).padding(8.dp),
-                        color = Color(0xAA090A0F),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Text("فيديو", color = Color.White, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-                IconButton(
-                    onClick = onDelete,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(5.dp).size(34.dp).clip(CircleShape).background(Color(0xAA090A0F))
-                ) {
-                    Icon(Icons.Default.DeleteOutline, contentDescription = "حذف", tint = Color.White)
-                }
-            }
-            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)) {
+            MediaThumbnail(item, Modifier.fillMaxWidth().aspectRatio(1.05f))
+            Column(Modifier.padding(10.dp)) {
                 Text(item.name, color = Color.White, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(formatSize(item.size), color = Color(0xFFA8A5B3), style = MaterialTheme.typography.labelSmall)
             }
         }
     }
 }
+@Composable
+private fun MediaListRow(item: VaultItem, onClick: () -> Unit) {
+    Card(Modifier.fillMaxWidth().clickable(onClick = onClick), colors = CardDefaults.cardColors(containerColor = Color(0xFF171719)), shape = RoundedCornerShape(14.dp)) {
+        Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            MediaThumbnail(item, Modifier.size(82.dp).clip(RoundedCornerShape(10.dp)))
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(item.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(formatSize(item.size), color = Color(0xFFA8A5B3), style = MaterialTheme.typography.labelSmall)
+                Text(formatDate(item.capturedAt), color = Color(0xFF8E8B96), style = MaterialTheme.typography.labelSmall)
+            }
+            if (item.favorite) Icon(Icons.Default.Favorite, "مفضلة", tint = Color(0xFFFF7C9D))
+        }
+    }
+}
 
 @Composable
-private fun FileForUi(item: VaultItem): File {
+private fun MediaViewerDialog(
+    item: VaultItem, albums: List<GalleryAlbum>, onClose: () -> Unit, onDelete: (VaultItem) -> Unit,
+    onFavorite: (VaultItem) -> Unit, onShare: (VaultItem) -> Unit, onWallpaper: (VaultItem) -> Unit,
+    onCopy: (VaultItem) -> Unit, onEdit: (VaultItem) -> Unit, onAddToAlbum: (VaultItem, String) -> Unit
+) {
+    var menu by remember { mutableStateOf(false) }
+    var details by remember { mutableStateOf(false) }
+    var albumPicker by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
-    val directory = File(context.filesDir, "vault")
-    return remember(item.id) {
-        directory.listFiles()?.firstOrNull { it.name.startsWith(item.id + ".") } ?: File(directory, item.id)
+    val file = remember(item.id) { File(context.filesDir, "vault").listFiles()?.firstOrNull { it.name.startsWith(item.id + ".") } }
+    val bitmap = remember(item.id, item.size, item.updatedAt) { file?.let { sampleBitmap(it, 2200)?.asImageBitmap() } }
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize(), color = Color.Black) {
+            Column(Modifier.fillMaxSize().padding(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(item.name, Modifier.weight(1f), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    IconButton(onClick = { onFavorite(item) }) { Icon(if (item.favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "مفضلة", tint = if (item.favorite) Color(0xFFFF7C9D) else Color.White) }
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "المزيد", tint = Color.White) }
+                    IconButton(onClick = onClose) { Icon(Icons.Default.Close, "إغلاق", tint = Color.White) }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text("تعديل الصورة") }, onClick = { menu = false; onEdit(item) })
+                        DropdownMenuItem(text = { Text("إضافة إلى ألبوم") }, onClick = { menu = false; albumPicker = true })
+                        DropdownMenuItem(text = { Text("تعيين كخلفية") }, onClick = { menu = false; onWallpaper(item) })
+                        DropdownMenuItem(text = { Text("التفاصيل") }, onClick = { menu = false; details = true })
+                        DropdownMenuItem(text = { Text("مشاركة") }, onClick = { menu = false; onShare(item) })
+                        DropdownMenuItem(text = { Text("نسخ داخل المعرض") }, onClick = { menu = false; onCopy(item) })
+                        DropdownMenuItem(text = { Text("حذف") }, onClick = { menu = false; onDelete(item) })
+                    }
+                }
+                Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+                    if (bitmap != null) Image(bitmap, item.name, Modifier.fillMaxWidth().heightIn(max = 640.dp), contentScale = ContentScale.Fit)
+                    else Text("تعذّر عرض الصورة.", color = Color.White)
+                }
+                Text(formatDate(item.capturedAt) + " • " + formatSize(item.size), color = Color(0xFFAAA7B2), style = MaterialTheme.typography.labelSmall, modifier = Modifier.align(Alignment.CenterHorizontally))
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(onClick = { onEdit(item) }) { Icon(Icons.Default.Edit, null); Text("تعديل") }
+                    TextButton(onClick = { albumPicker = true }) { Icon(Icons.Default.Folder, null); Text("ألبوم") }
+                    TextButton(onClick = { onShare(item) }) { Icon(Icons.Default.Share, null); Text("مشاركة") }
+                    TextButton(onClick = { details = true }) { Icon(Icons.Default.Info, null); Text("تفاصيل") }
+                    TextButton(onClick = { onDelete(item) }) { Icon(Icons.Default.DeleteOutline, null); Text("حذف") }
+                }
+            }
+        }
     }
+    if (details) AlertDialog(
+        onDismissRequest = { details = false }, title = { Text("تفاصيل الملف") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Text("الاسم: " + item.name); Text("النوع: " + item.mimeType); Text("الحجم: " + formatSize(item.size))
+                if (item.width > 0 && item.height > 0) Text("الأبعاد: " + item.width + " × " + item.height)
+                Text("تاريخ الالتقاط: " + formatDate(item.capturedAt))
+                Text("تاريخ الإضافة: " + formatDate(item.addedAt))
+            }
+        },
+        confirmButton = { TextButton(onClick = { details = false }) { Text("إغلاق") } }
+    )
+    if (albumPicker) AlertDialog(
+        onDismissRequest = { albumPicker = false }, title = { Text("إضافة إلى ألبوم") },
+        text = {
+            if (albums.isEmpty()) Text("أنشئ ألبوماً من الصفحة الرئيسية أولاً.")
+            else Column { albums.forEach { a -> TextButton(onClick = { onAddToAlbum(item, a.id); albumPicker = false }) {
+                Icon(Icons.Default.Folder, null); Text(a.name)
+            } } }
+        },
+        confirmButton = { TextButton(onClick = { albumPicker = false }) { Text("إغلاق") } }
+    )
+}
+
+@Composable
+private fun ImageEditorDialog(item: VaultItem, onClose: () -> Unit, onSave: (ImageEdits) -> Unit) {
+    var rotate by remember { mutableStateOf(0f) }
+    var ratio by remember { mutableStateOf("الأصلية") }
+    var bright by remember { mutableStateOf(0f) }
+    var exposure by remember { mutableStateOf(0f) }
+    var contrast by remember { mutableStateOf(1f) }
+    var saturation by remember { mutableStateOf(1f) }
+    var flipH by remember { mutableStateOf(false) }
+    var flipV by remember { mutableStateOf(false) }
+    var tab by remember { mutableStateOf("قص") }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val file = remember(item.id) { File(context.filesDir, "vault").listFiles()?.firstOrNull { it.name.startsWith(item.id + ".") } }
+    val preview = remember(item.id, item.size, item.updatedAt) { file?.let { sampleBitmap(it, 900)?.asImageBitmap() } }
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize(), color = Color.Black) {
+            Column(Modifier.fillMaxSize().padding(18.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("تعديل الصورة", color = Color.White, modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                    TextButton(onClick = onClose) { Text("إلغاء") }
+                    TextButton(onClick = {
+                        val crop = when (ratio) { "1:1" -> "1:1"; "4:3" -> "4:3"; "16:9" -> "16:9"; else -> "original" }
+                        onSave(ImageEdits(rotate, crop, bright, exposure, contrast, saturation, flipH, flipV))
+                    }) { Text("حفظ", color = Color(0xFFB9A2FF)) }
+                }
+                Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                    if (preview != null) Image(preview, "معاينة", Modifier.fillMaxWidth().heightIn(max = 390.dp), contentScale = ContentScale.Fit)
+                    else Text("تعذّر تحميل الصورة.", color = Color.White)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = tab == "قص", onClick = { tab = "قص" }, label = { Text("قص وتدوير") })
+                    FilterChip(selected = tab == "ضبط", onClick = { tab = "ضبط" }, label = { Text("ضبط الألوان") })
+                }
+                if (tab == "قص") {
+                    Text("نسبة الأبعاد", color = Color.White, modifier = Modifier.padding(top = 10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        listOf("الأصلية", "1:1", "4:3", "16:9").forEach {
+                            FilterChip(selected = ratio == it, onClick = { ratio = it }, label = { Text(it) })
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { rotate = (rotate + 90f) % 360f }) { Text("تدوير 90°") }
+                        TextButton(onClick = { flipH = !flipH }) { Text("عكس أفقي") }
+                        TextButton(onClick = { flipV = !flipV }) { Text("عكس عمودي") }
+                    }
+                } else {
+                    EditSlider("السطوع", bright, -0.5f..0.5f) { bright = it }
+                    EditSlider("التعرّض", exposure, -1f..1f) { exposure = it }
+                    EditSlider("التباين", contrast, 0.5f..1.8f) { contrast = it }
+                    EditSlider("التشبّع", saturation, 0f..2f) { saturation = it }
+                }
+                Text("تُحفظ التعديلات على الصورة داخل المعرض.", color = Color(0xFFAAA7B2), style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}
+@Composable
+private fun EditSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, color = Color.White, modifier = Modifier.weight(1f))
+            Text(String.format(Locale.US, "%.2f", value), color = Color(0xFFA8A5B3), style = MaterialTheme.typography.labelSmall)
+        }
+        Slider(value = value, onValueChange = onChange, valueRange = range)
+    }
+}
+
+@Composable
+private fun TrashDialog(
+    items: List<VaultItem>, close: () -> Unit, restore: (VaultItem) -> Unit,
+    deleteForever: (VaultItem) -> Unit, clear: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = close, title = { Text("المحذوفة مؤخراً") },
+        text = {
+            if (items.isEmpty()) Text("سلة المحذوفات فارغة.")
+            else Column {
+                Text("تُحذف الملفات نهائياً بعد 30 يوماً.", color = Color(0xFFA8A5B3), style = MaterialTheme.typography.labelSmall)
+                LazyColumn(Modifier.heightIn(max = 350.dp)) {
+                    items(items, key = { it.id }) { item ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(formatSize(item.size), color = Color(0xFFA8A5B3), style = MaterialTheme.typography.labelSmall)
+                            }
+                            IconButton(onClick = { restore(item) }) { Icon(Icons.Default.Restore, "استعادة") }
+                            IconButton(onClick = { deleteForever(item) }) { Icon(Icons.Default.DeleteForever, "حذف نهائي") }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { if (items.isNotEmpty()) TextButton(onClick = clear) { Text("إفراغ السلة") } },
+        dismissButton = { TextButton(onClick = close) { Text("إغلاق") } }
+    )
+}
+@Composable
+private fun StorageDialog(count: Int, deleted: Int, bytes: Long, close: () -> Unit, clear: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = close, title = { Text("استخدام مساحة التخزين") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("عدد الملفات المحفوظة: $count")
+                Text("حجم الملفات داخل التطبيق: " + formatSize(bytes))
+                Text("المحذوفة مؤخراً: $deleted")
+                Text("تفريغ سلة المحذوفات يحذف ملفاتها نهائياً ولا يؤثر على النسخ الأصلية في الاستوديو.")
+            }
+        },
+        confirmButton = { if (deleted > 0) TextButton(onClick = clear) { Text("تفريغ المحذوفات") } },
+        dismissButton = { TextButton(onClick = close) { Text("إغلاق") } }
+    )
+}
+@Composable
+private fun CreateAlbumDialog(close: () -> Unit, create: (String) -> Unit) {
+    var name by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = close, title = { Text("إنشاء ألبوم") },
+        text = { OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("اسم الألبوم") }, singleLine = true) },
+        confirmButton = { TextButton(onClick = { create(name) }, enabled = name.isNotBlank()) { Text("إنشاء") } },
+        dismissButton = { TextButton(onClick = close) { Text("إلغاء") } }
+    )
+}
+@Composable
+private fun AlbumManagerDialog(
+    albums: List<GalleryAlbum>, items: List<VaultItem>, close: () -> Unit, delete: (GalleryAlbum) -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = close, title = { Text("إدارة الألبومات") },
+        text = {
+            if (albums.isEmpty()) Text("ما أنشأت أي ألبوم بعد.")
+            else Column {
+                albums.forEach { a ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(a.name)
+                            Text(items.count { a.id in it.albumIds }.toString() + " ملف", color = Color(0xFFA8A5B3), style = MaterialTheme.typography.labelSmall)
+                        }
+                        TextButton(onClick = { delete(a) }) { Text("حذف الألبوم") }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = close) { Text("إغلاق") } }
+    )
 }
