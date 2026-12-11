@@ -973,7 +973,7 @@ private fun MediaViewerDialog(
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
                             .navigationBarsPadding()
-                            .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 46.dp),
+                            .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 58.dp),
                         color = Color(0xF0191A21),
                         shape = RoundedCornerShape(24.dp),
                         tonalElevation = 5.dp
