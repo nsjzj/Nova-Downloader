@@ -149,14 +149,15 @@ class MainActivity : ComponentActivity() {
                     ?: MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
                     ?: if (mime.startsWith("video/")) "mp4" else "jpg"
                 val id = UUID.randomUUID().toString()
-                destination = File(directory, id + "." + extension)
+                val target = File(directory, id + "." + extension)
+                destination = target
                 val input = contentResolver.openInputStream(uri)
                     ?: throw IllegalStateException("Unable to open selected media")
                 input.use { source ->
-                    FileOutputStream(destination).use { output -> source.copyTo(output) }
+                    FileOutputStream(target).use { output -> source.copyTo(output) }
                 }
-                if (destination.length() == 0L) {
-                    destination.delete()
+                if (target.length() == 0L) {
+                    target.delete()
                     failed++
                     return@forEach
                 }
@@ -165,7 +166,7 @@ class MainActivity : ComponentActivity() {
                         id = id,
                         name = originalName.ifBlank { "ملف " + (copied + 1) },
                         mimeType = mime,
-                        size = destination.length(),
+                        size = target.length(),
                         addedAt = System.currentTimeMillis()
                     )
                 )
