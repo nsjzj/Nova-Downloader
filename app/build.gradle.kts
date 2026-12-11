@@ -18,12 +18,11 @@ android {
     }
 
     defaultConfig {
-        // A fresh package keeps existing 1.2.x installs and their local media untouched.
         applicationId = "com.nsjzj.privategallery.next2"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.3.1"
+        versionCode = 3
+        versionName = "1.3.2"
     }
 
     buildTypes {
