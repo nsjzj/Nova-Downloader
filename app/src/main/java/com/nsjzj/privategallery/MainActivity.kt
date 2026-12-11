@@ -716,73 +716,206 @@ private fun MediaViewerDialog(
     var details by remember { mutableStateOf(false) }
     var albumPicker by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
-    val file = remember(item.id) { File(context.filesDir, "vault").listFiles()?.firstOrNull { it.name.startsWith(item.id + ".") } }
-    val bitmap = remember(item.id, item.size, item.updatedAt) { file?.let { sampleBitmap(it, 2200)?.asImageBitmap() } }
+    val file = remember(item.id) {
+        File(context.filesDir, "vault").listFiles()?.firstOrNull { it.name.startsWith(item.id + ".") }
+    }
+    val bitmap = remember(item.id, item.size, item.updatedAt) {
+        file?.let { sampleBitmap(it, 2600)?.asImageBitmap() }
+    }
+
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = Color.Black) {
-            Column(Modifier.fillMaxSize().padding(12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(item.name, Modifier.weight(1f), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    IconButton(onClick = { onFavorite(item) }) { Icon(if (item.favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "مفضلة", tint = if (item.favorite) Color(0xFFFF7C9D) else Color.White) }
-                    IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "المزيد", tint = Color.White) }
-                    IconButton(onClick = onClose) { Icon(Icons.Default.Close, "إغلاق", tint = Color.White) }
+            Column(Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 3.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().height(54.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = onClose) {
+                        Icon(Icons.Default.Close, contentDescription = "إغلاق", tint = Color.White)
+                    }
+                    IconButton(onClick = { menu = true }) {
+                        Icon(Icons.Default.MoreVert, contentDescription = "خيارات إضافية", tint = Color.White)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        item.name,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(2f),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.End
+                    )
+                    IconButton(onClick = { onFavorite(item) }) {
+                        Icon(
+                            if (item.favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                            contentDescription = "المفضلة",
+                            tint = if (item.favorite) Color(0xFFFF7C9D) else Color.White
+                        )
+                    }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(text = { Text("تعديل الصورة") }, onClick = { menu = false; onEdit(item) })
-                        DropdownMenuItem(text = { Text("إضافة إلى ألبوم") }, onClick = { menu = false; albumPicker = true })
-                        DropdownMenuItem(text = { Text("تعيين كخلفية") }, onClick = { menu = false; onWallpaper(item) })
-                        DropdownMenuItem(text = { Text("التفاصيل") }, onClick = { menu = false; details = true })
-                        DropdownMenuItem(text = { Text("مشاركة") }, onClick = { menu = false; onShare(item) })
-                        DropdownMenuItem(text = { Text("نسخ داخل المعرض") }, onClick = { menu = false; onCopy(item) })
-                        DropdownMenuItem(text = { Text("حفظ نسخة في الهاتف") }, onClick = { menu = false; onExport(item) })
-                        DropdownMenuItem(text = { Text("حذف") }, onClick = { menu = false; onDelete(item) })
+                        DropdownMenuItem(
+                            text = { Text("إضافة إلى ألبوم") },
+                            onClick = { menu = false; albumPicker = true }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("تعيين كخلفية") },
+                            onClick = { menu = false; onWallpaper(item) }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("تفاصيل الملف") },
+                            onClick = { menu = false; details = true }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("إنشاء نسخة داخل المعرض") },
+                            onClick = { menu = false; onCopy(item) }
+                        )
                     }
                 }
-                Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+
+                Box(
+                    Modifier.weight(1f).fillMaxWidth().padding(vertical = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
                     if (item.isVideo) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(Icons.Default.PlayCircle, contentDescription = null, tint = Color(0xFFB9A2FF), modifier = Modifier.size(72.dp))
+                            Icon(
+                                Icons.Default.PlayCircle,
+                                contentDescription = null,
+                                tint = Color(0xFFB9A2FF),
+                                modifier = Modifier.size(76.dp)
+                            )
                             Spacer(Modifier.height(12.dp))
                             Text("مقطع فيديو محفوظ في معرضك", color = Color.White)
                             TextButton(onClick = { onPlayVideo(item) }) { Text("تشغيل الفيديو") }
                         }
                     } else if (bitmap != null) {
-                        Image(bitmap, item.name, Modifier.fillMaxWidth().heightIn(max = 640.dp), contentScale = ContentScale.Fit)
-                    } else Text("تعذّر عرض الصورة.", color = Color.White)
+                        Image(
+                            bitmap,
+                            item.name,
+                            Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Fit
+                        )
+                    } else {
+                        Text("تعذّر عرض الصورة.", color = Color.White)
+                    }
                 }
-                Text(formatDate(item.capturedAt) + " • " + formatSize(item.size), color = Color(0xFFAAA7B2), style = MaterialTheme.typography.labelSmall, modifier = Modifier.align(Alignment.CenterHorizontally))
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (!item.isVideo && !item.isGif) TextButton(onClick = { onEdit(item) }) { Icon(Icons.Default.Edit, null); Text("تعديل") }
-                    TextButton(onClick = { onExport(item) }) { Icon(Icons.Default.Download, null); Text("حفظ في الهاتف") }
-                    TextButton(onClick = { albumPicker = true }) { Icon(Icons.Default.Folder, null); Text("ألبوم") }
-                    TextButton(onClick = { onShare(item) }) { Icon(Icons.Default.Share, null); Text("مشاركة") }
-                    TextButton(onClick = { details = true }) { Icon(Icons.Default.Info, null); Text("تفاصيل") }
-                    TextButton(onClick = { onDelete(item) }) { Icon(Icons.Default.DeleteOutline, null); Text("حذف") }
+
+                Text(
+                    formatDate(item.capturedAt) + "  •  " + formatSize(item.size),
+                    color = Color(0xFFAAA7B2),
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 5.dp)
+                )
+
+                Row(
+                    Modifier.fillMaxWidth().height(72.dp),
+                    horizontalArrangement = Arrangement.SpaceAround,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ViewerAction(
+                        Modifier.weight(1f),
+                        "حذف",
+                        Icons.Default.DeleteOutline,
+                        Color.White
+                    ) { onDelete(item) }
+                    ViewerAction(
+                        Modifier.weight(1f),
+                        "حفظ",
+                        Icons.Default.Download,
+                        Color.White
+                    ) { onExport(item) }
+                    ViewerAction(
+                        Modifier.weight(1f),
+                        "المفضلة",
+                        if (item.favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                        if (item.favorite) Color(0xFFFF7C9D) else Color.White
+                    ) { onFavorite(item) }
+                    if (!item.isVideo && !item.isGif) {
+                        ViewerAction(
+                            Modifier.weight(1f),
+                            "تعديل",
+                            Icons.Default.Edit,
+                            Color.White
+                        ) { onEdit(item) }
+                    }
+                    ViewerAction(
+                        Modifier.weight(1f),
+                        "مشاركة",
+                        Icons.Default.Share,
+                        Color.White
+                    ) { onShare(item) }
                 }
             }
         }
     }
-    if (details) AlertDialog(
-        onDismissRequest = { details = false }, title = { Text("تفاصيل الملف") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                Text("الاسم: " + item.name); Text("النوع: " + item.mimeType); Text("الحجم: " + formatSize(item.size))
-                if (item.width > 0 && item.height > 0) Text("الأبعاد: " + item.width + " × " + item.height)
-                Text("تاريخ الالتقاط: " + formatDate(item.capturedAt))
-                Text("تاريخ الإضافة: " + formatDate(item.addedAt))
+
+    if (details) {
+        AlertDialog(
+            onDismissRequest = { details = false },
+            title = { Text("تفاصيل الملف") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text("الاسم: " + item.name)
+                    Text("النوع: " + item.mimeType)
+                    Text("الحجم: " + formatSize(item.size))
+                    if (item.width > 0 && item.height > 0) {
+                        Text("الأبعاد: " + item.width + " × " + item.height)
+                    }
+                    Text("تاريخ الالتقاط: " + formatDate(item.capturedAt))
+                    Text("تاريخ الإضافة: " + formatDate(item.addedAt))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { details = false }) { Text("إغلاق") }
             }
-        },
-        confirmButton = { TextButton(onClick = { details = false }) { Text("إغلاق") } }
-    )
-    if (albumPicker) AlertDialog(
-        onDismissRequest = { albumPicker = false }, title = { Text("إضافة إلى ألبوم") },
-        text = {
-            if (albums.isEmpty()) Text("أنشئ ألبوماً من الصفحة الرئيسية أولاً.")
-            else Column { albums.forEach { a -> TextButton(onClick = { onAddToAlbum(item, a.id); albumPicker = false }) {
-                Icon(Icons.Default.Folder, null); Text(a.name)
-            } } }
-        },
-        confirmButton = { TextButton(onClick = { albumPicker = false }) { Text("إغلاق") } }
-    )
+        )
+    }
+
+    if (albumPicker) {
+        AlertDialog(
+            onDismissRequest = { albumPicker = false },
+            title = { Text("إضافة إلى ألبوم") },
+            text = {
+                if (albums.isEmpty()) {
+                    Text("أنشئ ألبوماً من الصفحة الرئيسية أولاً.")
+                } else {
+                    Column {
+                        albums.forEach { album ->
+                            TextButton(onClick = {
+                                onAddToAlbum(item, album.id)
+                                albumPicker = false
+                            }) {
+                                Icon(Icons.Default.Folder, null)
+                                Text(album.name)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { albumPicker = false }) { Text("إغلاق") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun ViewerAction(
+    modifier: Modifier,
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    tint: Color,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = modifier.fillMaxHeight().clickable(onClick = onClick).padding(vertical = 7.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(24.dp))
+        Spacer(Modifier.height(3.dp))
+        Text(label, color = Color(0xFFE8E5ED), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+    }
 }
 
 @Composable
@@ -796,59 +929,227 @@ private fun ImageEditorDialog(item: VaultItem, onClose: () -> Unit, onSave: (Ima
     var flipH by remember { mutableStateOf(false) }
     var flipV by remember { mutableStateOf(false) }
     var tab by remember { mutableStateOf("قص") }
+
     val context = androidx.compose.ui.platform.LocalContext.current
-    val file = remember(item.id) { File(context.filesDir, "vault").listFiles()?.firstOrNull { it.name.startsWith(item.id + ".") } }
-    val preview = remember(item.id, item.size, item.updatedAt) { file?.let { sampleBitmap(it, 900)?.asImageBitmap() } }
+    val file = remember(item.id) {
+        File(context.filesDir, "vault").listFiles()?.firstOrNull { it.name.startsWith(item.id + ".") }
+    }
+    val preview = remember(item.id, item.size, item.updatedAt) {
+        file?.let { sampleBitmap(it, 1800)?.asImageBitmap() }
+    }
+
+    fun resetEdits() {
+        rotate = 0f
+        ratio = "الأصلية"
+        bright = 0f
+        exposure = 0f
+        contrast = 1f
+        saturation = 1f
+        flipH = false
+        flipV = false
+    }
+
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize(), color = Color.Black) {
-            Column(Modifier.fillMaxSize().padding(18.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("تعديل الصورة", color = Color.White, modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold)
+        Surface(Modifier.fillMaxSize(), color = Color(0xFF050506)) {
+            Column(Modifier.fillMaxSize()) {
+                Row(
+                    Modifier.fillMaxWidth().height(54.dp).padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("تعديل الصورة", color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    TextButton(onClick = ::resetEdits) { Text("إعادة ضبط") }
                     TextButton(onClick = onClose) { Text("إلغاء") }
                     TextButton(onClick = {
-                        val crop = when (ratio) { "1:1" -> "1:1"; "4:3" -> "4:3"; "16:9" -> "16:9"; else -> "original" }
-                        onSave(ImageEdits(rotate, crop, bright, exposure, contrast, saturation, flipH, flipV))
-                    }) { Text("حفظ", color = Color(0xFFB9A2FF)) }
-                }
-                Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-                    if (preview != null) Image(preview, "معاينة", Modifier.fillMaxWidth().heightIn(max = 390.dp), contentScale = ContentScale.Fit)
-                    else Text("تعذّر تحميل الصورة.", color = Color.White)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = tab == "قص", onClick = { tab = "قص" }, label = { Text("قص وتدوير") })
-                    FilterChip(selected = tab == "ضبط", onClick = { tab = "ضبط" }, label = { Text("ضبط الألوان") })
-                }
-                if (tab == "قص") {
-                    Text("نسبة الأبعاد", color = Color.White, modifier = Modifier.padding(top = 10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        listOf("الأصلية", "1:1", "4:3", "16:9").forEach {
-                            FilterChip(selected = ratio == it, onClick = { ratio = it }, label = { Text(it) })
+                        val crop = when (ratio) {
+                            "1:1" -> "1:1"
+                            "4:3" -> "4:3"
+                            "16:9" -> "16:9"
+                            else -> "original"
                         }
+                        onSave(ImageEdits(rotate, crop, bright, exposure, contrast, saturation, flipH, flipV))
+                    }) {
+                        Text("حفظ", color = Color(0xFFB9A2FF), fontWeight = FontWeight.Bold)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { rotate = (rotate + 90f) % 360f }) { Text("تدوير 90°") }
-                        TextButton(onClick = { flipH = !flipH }) { Text("عكس أفقي") }
-                        TextButton(onClick = { flipV = !flipV }) { Text("عكس عمودي") }
-                    }
-                } else {
-                    EditSlider("السطوع", bright, -0.5f..0.5f) { bright = it }
-                    EditSlider("التعرّض", exposure, -1f..1f) { exposure = it }
-                    EditSlider("التباين", contrast, 0.5f..1.8f) { contrast = it }
-                    EditSlider("التشبّع", saturation, 0f..2f) { saturation = it }
                 }
-                Text("تُحفظ التعديلات على الصورة داخل المعرض.", color = Color(0xFFAAA7B2), style = MaterialTheme.typography.labelSmall)
+
+                Box(
+                    Modifier.weight(1f).fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (preview != null) {
+                        Image(
+                            preview,
+                            "معاينة تعديل الصورة",
+                            Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Fit
+                        )
+                    } else {
+                        Text("تعذّر تحميل الصورة.", color = Color.White)
+                    }
+                }
+
+                Surface(
+                    Modifier.fillMaxWidth(),
+                    color = Color(0xFF171719),
+                    shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(top = 10.dp, bottom = 8.dp)
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            FilterChip(
+                                selected = tab == "قص",
+                                onClick = { tab = "قص" },
+                                label = { Text("قص") }
+                            )
+                            FilterChip(
+                                selected = tab == "ضبط",
+                                onClick = { tab = "ضبط" },
+                                label = { Text("ضبط") }
+                            )
+                        }
+
+                        if (tab == "قص") {
+                            Row(
+                                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "نسبة الأبعاد",
+                                    color = Color(0xFFEAE7F0),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    ratio,
+                                    color = Color(0xFFB9A2FF),
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                            LazyRow(
+                                Modifier.fillMaxWidth(),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                items(listOf("الأصلية", "1:1", "4:3", "16:9")) { value ->
+                                    FilterChip(
+                                        selected = ratio == value,
+                                        onClick = { ratio = value },
+                                        label = { Text(value) }
+                                    )
+                                }
+                            }
+                            LazyRow(
+                                Modifier.fillMaxWidth(),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
+                                horizontalArrangement = Arrangement.spacedBy(9.dp)
+                            ) {
+                                item {
+                                    EditorToolCard("تدوير", Icons.Default.RotateRight) {
+                                        rotate = (rotate + 90f) % 360f
+                                    }
+                                }
+                                item {
+                                    EditorToolCard("عكس أفقي", Icons.Default.SwapHoriz) {
+                                        flipH = !flipH
+                                    }
+                                }
+                                item {
+                                    EditorToolCard("عكس عمودي", Icons.Default.SwapVert) {
+                                        flipV = !flipV
+                                    }
+                                }
+                            }
+                        } else {
+                            LazyRow(
+                                Modifier.fillMaxWidth(),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(9.dp)
+                            ) {
+                                item {
+                                    EditorSliderCard("السطوع", bright, -0.5f..0.5f) { bright = it }
+                                }
+                                item {
+                                    EditorSliderCard("التعرّض", exposure, -1f..1f) { exposure = it }
+                                }
+                                item {
+                                    EditorSliderCard("التباين", contrast, 0.5f..1.8f) { contrast = it }
+                                }
+                                item {
+                                    EditorSliderCard("التشبّع", saturation, 0f..2f) { saturation = it }
+                                }
+                            }
+                        }
+
+                        Text(
+                            "تُحفظ التعديلات على الصورة داخل معرضك الخاص.",
+                            color = Color(0xFF96929F),
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                        )
+                    }
+                }
             }
         }
     }
 }
+
 @Composable
-private fun EditSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(label, color = Color.White, modifier = Modifier.weight(1f))
-            Text(String.format(Locale.US, "%.2f", value), color = Color(0xFFA8A5B3), style = MaterialTheme.typography.labelSmall)
+private fun EditorToolCard(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit
+) {
+    Surface(
+        Modifier.width(104.dp).height(82.dp).clickable(onClick = onClick),
+        color = Color(0xFF29292D),
+        shape = RoundedCornerShape(18.dp)
+    ) {
+        Column(
+            Modifier.fillMaxSize().padding(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Icon(icon, contentDescription = label, tint = Color(0xFFECE9F3), modifier = Modifier.size(27.dp))
+            Spacer(Modifier.height(6.dp))
+            Text(label, color = Color.White, style = MaterialTheme.typography.labelMedium)
         }
-        Slider(value = value, onValueChange = onChange, valueRange = range)
+    }
+}
+
+@Composable
+private fun EditorSliderCard(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onChange: (Float) -> Unit
+) {
+    Surface(
+        Modifier.width(210.dp).height(88.dp),
+        color = Color(0xFF29292D),
+        shape = RoundedCornerShape(18.dp)
+    ) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 7.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(label, color = Color.White, modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+                Text(
+                    String.format(Locale.US, "%.2f", value),
+                    color = Color(0xFFA8A5B3),
+                    style = MaterialTheme.typography.labelSmall
+                )
+            }
+            Slider(
+                value = value,
+                onValueChange = onChange,
+                valueRange = range,
+                modifier = Modifier.fillMaxWidth().height(42.dp)
+            )
+        }
     }
 }
 
