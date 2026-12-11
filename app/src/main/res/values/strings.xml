@@ -1,1 +1,4 @@
-<resources><string name="app_name">معرضي الخاص</string></resources>
+<resources>
+    <string name="app_name">معرضي الخاص</string>
+    <string name="share_target_label">معرضي الخاص (الجديد)</string>
+</resources>
