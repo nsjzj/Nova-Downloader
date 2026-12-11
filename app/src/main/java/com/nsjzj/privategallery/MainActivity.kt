@@ -721,9 +721,9 @@ private fun MediaViewerDialog(
         file?.let { sampleBitmap(it, 2600)?.asImageBitmap() }
     }
 
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true)) {
         Surface(Modifier.fillMaxSize(), color = Color.Black) {
-            Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+            Column(Modifier.fillMaxSize()) {
                 if (controlsVisible) {
                     Row(
                         Modifier.fillMaxWidth().height(54.dp).padding(horizontal = 4.dp),
@@ -820,7 +820,7 @@ private fun MediaViewerDialog(
 
                 if (controlsVisible) {
                     Row(
-                        Modifier.fillMaxWidth().height(66.dp),
+                        Modifier.fillMaxWidth().padding(bottom = 88.dp).height(66.dp),
                         horizontalArrangement = Arrangement.SpaceAround,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -963,9 +963,9 @@ private fun ImageEditorDialog(item: VaultItem, onClose: () -> Unit, onSave: (Ima
         flipV = false
     }
 
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true)) {
         Surface(Modifier.fillMaxSize(), color = Color(0xFF050506)) {
-            Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+            Column(Modifier.fillMaxSize()) {
                 Row(
                     Modifier.fillMaxWidth().height(54.dp).padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -1003,13 +1003,13 @@ private fun ImageEditorDialog(item: VaultItem, onClose: () -> Unit, onSave: (Ima
                 }
 
                 Surface(
-                    Modifier.fillMaxWidth(),
+                    Modifier.fillMaxWidth().padding(bottom = 88.dp),
                     color = Color(0xFF171719),
                     shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
                 ) {
                     Column(
                         Modifier.fillMaxWidth()
-                            .navigationBarsPadding()
+                            
                             .padding(top = 10.dp, bottom = 8.dp)
                     ) {
                         Row(
