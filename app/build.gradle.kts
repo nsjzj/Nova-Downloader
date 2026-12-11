@@ -3,17 +3,35 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
 android {
     namespace = "com.nsjzj.privategallery"
     compileSdk = 35
+
+    signingConfigs {
+        create("galleryDebug") {
+            storeFile = file("signing/private-gallery-debug.keystore")
+            storePassword = "privategallery-dev-key"
+            keyAlias = "privategallery"
+            keyPassword = "privategallery-dev-key"
+        }
+    }
+
     defaultConfig {
-        // Keep the old app and its private media untouched; this migration build installs alongside it.
-        applicationId = "com.nsjzj.privategallery.next"
+        // A fresh package keeps existing 1.2.x installs and their local media untouched.
+        applicationId = "com.nsjzj.privategallery.next2"
         minSdk = 26
         targetSdk = 35
         versionCode = 1
-        versionName = "1.2.0"
+        versionName = "1.3.0"
     }
+
+    buildTypes {
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("galleryDebug")
+        }
+    }
+
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -21,6 +39,7 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
 }
+
 dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-compose:1.10.0")
