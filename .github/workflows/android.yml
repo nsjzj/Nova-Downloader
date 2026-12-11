@@ -16,20 +16,30 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - name: Prepare Android signing directory
-        run: mkdir -p "$HOME/.android"
-      - name: Restore stable debug signing key
+      - name: Restore stable gallery signing key
         uses: actions/cache@v4
         with:
-          path: /home/runner/.android/debug.keystore
-          key: private-gallery-next-debug-keystore-v1
+          path: app/signing/private-gallery-debug.keystore
+          key: private-gallery-next2-signing-v1
+      - name: Create signing key on first build
+        run: |
+          mkdir -p app/signing
+          if [ ! -f app/signing/private-gallery-debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore app/signing/private-gallery-debug.keystore \
+              -storepass privategallery-dev-key \
+              -alias privategallery \
+              -keypass privategallery-dev-key \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Private Gallery Debug,O=nsjzj,C=OM"
+          fi
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
-      - name: Build debug APK
+      - name: Build APK
         run: ./gradlew --no-daemon assembleDebug
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: private-gallery-debug-apk
+          name: ma3radi-private-gallery-v1.3.0
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
