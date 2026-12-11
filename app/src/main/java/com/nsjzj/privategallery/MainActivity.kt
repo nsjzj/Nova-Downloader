@@ -109,6 +109,30 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+        handleIncomingShare(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingShare(intent)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun handleIncomingShare(incoming: Intent?) {
+        if (incoming == null) return
+        val received = when (incoming.action) {
+            Intent.ACTION_SEND -> {
+                val uri = incoming.getParcelableExtra<Uri>(Intent.EXTRA_STREAM) ?: incoming.data
+                listOfNotNull(uri)
+            }
+            Intent.ACTION_SEND_MULTIPLE -> incoming.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
+            else -> emptyList()
+        }.distinctBy { it.toString() }
+        if (received.isNotEmpty()) {
+            notice = "وصلت ملفات من التطبيق الآخر. جارٍ حفظها بنسخها الأصلية…"
+            importSelected(received)
+        }
     }
 
     private fun importSelected(uris: List<Uri>) {
