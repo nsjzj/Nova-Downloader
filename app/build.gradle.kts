@@ -7,11 +7,12 @@ android {
     namespace = "com.nsjzj.privategallery"
     compileSdk = 35
     defaultConfig {
-        applicationId = "com.nsjzj.privategallery"
+        // Keep the old app and its private media untouched; this migration build installs alongside it.
+        applicationId = "com.nsjzj.privategallery.next"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 1
+        versionName = "1.2.0"
     }
     buildFeatures { compose = true }
     compileOptions {
