@@ -534,6 +534,11 @@ private fun GalleryScreen(
     var selectedAlbum by remember { mutableStateOf<String?>(null) }
     var preview by remember { mutableStateOf<VaultItem?>(null) }
     var editor by remember { mutableStateOf<VaultItem?>(null) }
+    var pendingDeleteItem by remember { mutableStateOf<VaultItem?>(null) }
+    var pendingDeletePermanently by remember { mutableStateOf(false) }
+    var confirmClearTrash by remember { mutableStateOf(false) }
+    var closeStorageAfterClear by remember { mutableStateOf(false) }
+    var pendingDeleteAlbum by remember { mutableStateOf<GalleryAlbum?>(null) }
 
     val active = items.filter { it.deletedAt == 0L }
     val deleted = items.filter { it.deletedAt > 0L }
@@ -688,19 +693,95 @@ private fun GalleryScreen(
     }
 
     preview?.let { item ->
-        MediaViewerDialog(item, albums, onClose = { preview = null }, onDelete = { onTrash(it); preview = null },
-            onFavorite = onFavorite, onShare = onShare, onWallpaper = onWallpaper, onCopy = onCopy,
+        MediaViewerDialog(item, albums, onClose = { preview = null }, onDelete = {
+            pendingDeleteItem = it
+            pendingDeletePermanently = false
+        }, onFavorite = onFavorite, onShare = onShare, onWallpaper = onWallpaper, onCopy = onCopy,
             onEdit = { editor = it; preview = null }, onAddToAlbum = onAddToAlbum,
             onExport = onExport, onPlayVideo = onOpenVideo)
     }
     editor?.let { item -> ImageEditorDialog(item, onClose = { editor = null }) { onSaveEdits(item, it); editor = null } }
-    if (trashOpen) TrashDialog(deleted, { trashOpen = false }, onRestore, onDeleteForever, onClearTrash)
+    if (trashOpen) TrashDialog(deleted, { trashOpen = false }, onRestore, {
+        pendingDeleteItem = it
+        pendingDeletePermanently = true
+    }, {
+        confirmClearTrash = true
+        closeStorageAfterClear = false
+    })
     if (storageOpen) StorageDialog(active.size, deleted.size, bytes, { storageOpen = false }) {
-        onClearTrash(); storageOpen = false
+        confirmClearTrash = true
+        closeStorageAfterClear = true
+    }
+    pendingDeleteItem?.let { item ->
+        val permanent = pendingDeletePermanently
+        AlertDialog(
+            onDismissRequest = { pendingDeleteItem = null; pendingDeletePermanently = false },
+            title = { Text(if (permanent) "حذف نهائي؟" else "نقل إلى المحذوفة مؤخراً؟") },
+            text = {
+                Text(if (permanent)
+                    "هل تريد حذف " + item.name + " نهائياً؟ لن تتمكن من استعادته."
+                else
+                    "هل تريد نقل " + item.name + " إلى المحذوفة مؤخراً؟ يمكنك استعادته خلال 30 يوماً.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (permanent) onDeleteForever(item) else {
+                        onTrash(item)
+                        preview = null
+                    }
+                    pendingDeleteItem = null
+                    pendingDeletePermanently = false
+                }) { Text(if (permanent) "حذف نهائي" else "نقل للمحذوفات") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteItem = null; pendingDeletePermanently = false }) {
+                    Text("إلغاء")
+                }
+            }
+        )
+    }
+    if (confirmClearTrash) {
+        AlertDialog(
+            onDismissRequest = { confirmClearTrash = false; closeStorageAfterClear = false },
+            title = { Text("إفراغ المحذوفات نهائياً؟") },
+            text = { Text("سيتم حذف " + deleted.size + " ملف نهائياً، ولن تتمكن من استعادتها. هل تريد المتابعة؟") },
+            confirmButton = {
+                TextButton(onClick = {
+                    onClearTrash()
+                    confirmClearTrash = false
+                    if (closeStorageAfterClear) storageOpen = false
+                    closeStorageAfterClear = false
+                }) { Text("إفراغ نهائياً") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClearTrash = false; closeStorageAfterClear = false }) {
+                    Text("إلغاء")
+                }
+            }
+        )
+    }
+    pendingDeleteAlbum?.let { album ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteAlbum = null },
+            title = { Text("حذف الألبوم؟") },
+            text = {
+                Text("سيُحذف الألبوم " + album.name + " فقط. ستبقى الصور والفيديوهات محفوظة في المعرض.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onDeleteAlbum(album)
+                    if (selectedAlbum == album.id) selectedAlbum = null
+                    pendingDeleteAlbum = null
+                }) { Text("حذف الألبوم") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteAlbum = null }) { Text("إلغاء") }
+            }
+        )
     }
     if (createAlbum) CreateAlbumDialog({ createAlbum = false }) { onCreateAlbum(it); createAlbum = false }
     if (albumManager) AlbumManagerDialog(albums, active, { albumManager = false }) {
-        onDeleteAlbum(it); if (selectedAlbum == it.id) selectedAlbum = null
+        pendingDeleteAlbum = it
     }
 }
 
@@ -892,7 +973,7 @@ private fun MediaViewerDialog(
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
                             .navigationBarsPadding()
-                            .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 30.dp),
+                            .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 38.dp),
                         color = Color(0xF0191A21),
                         shape = RoundedCornerShape(24.dp),
                         tonalElevation = 5.dp
