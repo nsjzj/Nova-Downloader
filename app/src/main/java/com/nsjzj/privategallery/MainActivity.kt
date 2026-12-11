@@ -10,6 +10,8 @@ import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.media.ThumbnailUtils
+import android.util.Size
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -472,6 +474,16 @@ class MainActivity : ComponentActivity() {
         return out
     }
 }
+
+
+@Suppress("DEPRECATION")
+private fun sampleVideoThumbnail(file: File): Bitmap? = runCatching {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        ThumbnailUtils.createVideoThumbnail(file, Size(640, 640), null)
+    } else {
+        ThumbnailUtils.createVideoThumbnail(file.absolutePath, MediaStore.Video.Thumbnails.MINI_KIND)
+    }
+}.getOrNull()
 
 private fun formatSize(bytes: Long): String {
     val mb = bytes / (1024.0 * 1024.0)
@@ -1244,34 +1256,199 @@ private fun EditorSliderRow(
 }
 
 @Composable
+private fun TrashThumbnail(item: VaultItem) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val file = remember(item.id) {
+        File(context.filesDir, "vault").listFiles()?.firstOrNull { it.name.startsWith(item.id + ".") }
+    }
+    val thumbnail = remember(item.id, item.updatedAt, item.isVideo) {
+        file?.let {
+            val bitmap = if (item.isVideo) sampleVideoThumbnail(it) else sampleBitmap(it, 640)
+            bitmap?.asImageBitmap()
+        }
+    }
+
+    Box(
+        Modifier.size(82.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFF292A34)),
+        contentAlignment = Alignment.Center
+    ) {
+        if (thumbnail != null) {
+            Image(thumbnail, item.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        } else {
+            Icon(
+                if (item.isVideo) Icons.Default.PlayCircle else Icons.Default.ImageIcon,
+                contentDescription = null,
+                tint = Color(0xFFB9A2FF),
+                modifier = Modifier.size(35.dp)
+            )
+        }
+        Surface(
+            Modifier.align(Alignment.BottomStart).padding(4.dp),
+            color = Color(0xCC11121A),
+            shape = RoundedCornerShape(7.dp)
+        ) {
+            Text(
+                if (item.isVideo) "فيديو" else "صورة",
+                color = Color.White,
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+            )
+        }
+    }
+}
+
+@Composable
 private fun TrashDialog(
     items: List<VaultItem>, close: () -> Unit, restore: (VaultItem) -> Unit,
     deleteForever: (VaultItem) -> Unit, clear: () -> Unit
 ) {
-    AlertDialog(
-        onDismissRequest = close, title = { Text("المحذوفة مؤخراً") },
-        text = {
-            if (items.isEmpty()) Text("سلة المحذوفات فارغة.")
-            else Column {
-                Text("تُحذف الملفات نهائياً بعد 30 يوماً.", color = Color(0xFFA8A5B3), style = MaterialTheme.typography.labelSmall)
-                LazyColumn(Modifier.heightIn(max = 350.dp)) {
-                    items(items, key = { it.id }) { item ->
-                        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(formatSize(item.size), color = Color(0xFFA8A5B3), style = MaterialTheme.typography.labelSmall)
+    Dialog(
+        onDismissRequest = close,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true)
+    ) {
+        Surface(
+            Modifier.fillMaxWidth(0.96f).fillMaxHeight(0.84f),
+            color = Color(0xFF171820),
+            shape = RoundedCornerShape(26.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF343541))
+        ) {
+            Column(Modifier.fillMaxSize().padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        Modifier.size(42.dp),
+                        color = Color(0xFF30283E),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Default.DeleteOutline, null, tint = Color(0xFFD4C3FF))
+                        }
+                    }
+                    Spacer(Modifier.width(11.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("المحذوفة مؤخراً", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                        Text(items.size.toString() + " ملف", color = Color(0xFFA8A7B3), style = MaterialTheme.typography.labelSmall)
+                    }
+                    IconButton(onClick = close) {
+                        Icon(Icons.Default.Close, "إغلاق", tint = Color(0xFFC9C6D2))
+                    }
+                }
+
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "الصور والفيديوهات المحذوفة تظهر هنا، وتُحذف نهائياً بعد 30 يوماً.",
+                    color = Color(0xFFA8A7B3),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                HorizontalDivider(Modifier.padding(vertical = 12.dp), color = Color(0xFF343541))
+
+                if (items.isEmpty()) {
+                    Column(
+                        Modifier.weight(1f).fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(Icons.Default.DeleteSweep, null, tint = Color(0xFFB9A2FF), modifier = Modifier.size(58.dp))
+                        Spacer(Modifier.height(12.dp))
+                        Text("سلة المحذوفات فارغة", color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text("أي صورة أو فيديو تحذفه سيظهر هنا.", color = Color(0xFFA8A7B3), style = MaterialTheme.typography.bodySmall)
+                    }
+                } else {
+                    LazyColumn(
+                        Modifier.weight(1f).fillMaxWidth(),
+                        contentPadding = PaddingValues(bottom = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(9.dp)
+                    ) {
+                        items(items, key = { it.id }) { item ->
+                            Surface(
+                                Modifier.fillMaxWidth(),
+                                color = Color(0xFF22232C),
+                                shape = RoundedCornerShape(18.dp),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF343541))
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(9.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    TrashThumbnail(item)
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            item.name,
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                        Spacer(Modifier.height(3.dp))
+                                        Text(
+                                            formatSize(item.size) + "  •  " + (if (item.isVideo) "فيديو" else "صورة"),
+                                            color = Color(0xFFB7B4C2),
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                        Text(
+                                            "تاريخ الحذف: " + formatDate(item.deletedAt),
+                                            color = Color(0xFF92909D),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        IconButton(
+                                            onClick = { restore(item) },
+                                            modifier = Modifier.size(40.dp)
+                                        ) {
+                                            Icon(Icons.Default.Restore, "استعادة", tint = Color(0xFF9DD8D0))
+                                        }
+                                        IconButton(
+                                            onClick = { deleteForever(item) },
+                                            modifier = Modifier.size(40.dp)
+                                        ) {
+                                            Icon(Icons.Default.DeleteForever, "حذف نهائي", tint = Color(0xFFFF9A9A))
+                                        }
+                                    }
+                                }
                             }
-                            IconButton(onClick = { restore(item) }) { Icon(Icons.Default.Restore, "استعادة") }
-                            IconButton(onClick = { deleteForever(item) }) { Icon(Icons.Default.DeleteForever, "حذف نهائي") }
                         }
                     }
                 }
+
+                HorizontalDivider(Modifier.padding(top = 8.dp, bottom = 10.dp), color = Color(0xFF343541))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (items.isNotEmpty()) {
+                        OutlinedButton(
+                            onClick = clear,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFF9A9A))
+                        ) {
+                            Icon(Icons.Default.DeleteSweep, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("إفراغ السلة")
+                        }
+                    }
+                    Button(
+                        onClick = close,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFFB9A2FF),
+                            contentColor = Color(0xFF24164A)
+                        )
+                    ) {
+                        Text("إغلاق")
+                    }
+                }
             }
-        },
-        confirmButton = { if (items.isNotEmpty()) TextButton(onClick = clear) { Text("إفراغ السلة") } },
-        dismissButton = { TextButton(onClick = close) { Text("إغلاق") } }
-    )
+        }
+    }
 }
+
 @Composable
 private fun StorageDialog(count: Int, deleted: Int, bytes: Long, close: () -> Unit, clear: () -> Unit) {
     AlertDialog(

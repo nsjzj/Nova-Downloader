@@ -21,8 +21,8 @@ android {
         applicationId = "com.nsjzj.privategallery.next2"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "1.3.7"
+        versionCode = 9
+        versionName = "1.3.8"
     }
 
     buildTypes {
