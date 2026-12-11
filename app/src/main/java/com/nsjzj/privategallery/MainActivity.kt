@@ -23,6 +23,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -721,7 +722,7 @@ private fun MediaViewerDialog(
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = Color.Black) {
-            Column(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars)) {
                 if (controlsVisible) {
                     Row(
                         Modifier.fillMaxWidth().height(54.dp).padding(horizontal = 4.dp),
@@ -741,23 +742,45 @@ private fun MediaViewerDialog(
                                 tint = if (item.favorite) Color(0xFFFF7C9D) else Color.White
                             )
                         }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenu(
+                            expanded = menu,
+                            onDismissRequest = { menu = false },
+                            modifier = Modifier
+                                .width(248.dp)
+                                .background(Color(0xFF25242B), RoundedCornerShape(22.dp))
+                                .border(1.dp, Color(0xFF3B3847), RoundedCornerShape(22.dp)),
+                            offset = DpOffset(x = 0.dp, y = 8.dp)
+                        ) {
+                            Text(
+                                "خيارات الصورة",
+                                color = Color(0xFFB9A2FF),
+                                style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 7.dp)
+                            )
                             DropdownMenuItem(
                                 text = { Text("التفاصيل") },
+                                leadingIcon = { Icon(Icons.Default.Info, null, tint = Color(0xFFB9A2FF)) },
                                 onClick = { menu = false; details = true }
                             )
                             DropdownMenuItem(
                                 text = { Text("إضافة إلى ألبوم") },
+                                leadingIcon = { Icon(Icons.Default.Folder, null, tint = Color(0xFFB9A2FF)) },
                                 onClick = { menu = false; albumPicker = true }
                             )
                             if (!item.isVideo) {
                                 DropdownMenuItem(
                                     text = { Text("تعيين كخلفية") },
+                                    leadingIcon = { Icon(Icons.Default.Wallpaper, null, tint = Color(0xFFB9A2FF)) },
                                     onClick = { menu = false; onWallpaper(item) }
                                 )
                             }
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = Color(0xFF45424F)
+                            )
                             DropdownMenuItem(
                                 text = { Text("نسخ داخل المعرض") },
+                                leadingIcon = { Icon(Icons.Default.ContentCopy, null, tint = Color(0xFFB9A2FF)) },
                                 onClick = { menu = false; onCopy(item) }
                             )
                         }
@@ -796,9 +819,7 @@ private fun MediaViewerDialog(
 
                 if (controlsVisible) {
                     Row(
-                        Modifier.fillMaxWidth()
-                            .height(62.dp)
-                            .navigationBarsPadding(),
+                        Modifier.fillMaxWidth().height(66.dp),
                         horizontalArrangement = Arrangement.SpaceAround,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -943,7 +964,7 @@ private fun ImageEditorDialog(item: VaultItem, onClose: () -> Unit, onSave: (Ima
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = Color(0xFF050506)) {
-            Column(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars)) {
                 Row(
                     Modifier.fillMaxWidth().height(54.dp).padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
