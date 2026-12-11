@@ -288,7 +288,7 @@ class MainActivity : ComponentActivity() {
                 runCatching {
                     val original = fileFor(item)
                     val id = UUID.randomUUID().toString()
-                    val target = File(File(filesDir, "vault").apply { mkdirs() }, "$id.${source.extension}")
+                    val target = File(File(filesDir, "vault").apply { mkdirs() }, "$id.${original.extension}")
                     original.inputStream().use { input -> target.outputStream().use { output -> input.copyTo(output) } }
                     val base = item.name.substringBeforeLast('.', item.name)
                     val ext = item.name.substringAfterLast('.', "")
