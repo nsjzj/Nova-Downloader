@@ -14,6 +14,42 @@ jobs:
         uses: actions/checkout@v4
       - name: Restore complete updated Android project
         run: cat pucci-project.part* | base64 -d | tar -xz
+      - name: Fix artwork resource and width scope
+        run: |
+          mkdir -p pucci-next/app/src/main/res/drawable-nodpi
+          cp app/src/main/res/drawable-nodpi/pucci_the_rock.webp pucci-next/app/src/main/res/drawable-nodpi/
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("pucci-next/app/src/main/java/com/mawj/music/MainActivity.kt")
+          s = p.read_text()
+          anchor = """    ) {
+          Column(
+              Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                  .padding(horizontal = 22.dp).padding(top = 18.dp, bottom = 28.dp),
+              horizontalAlignment = Alignment.CenterHorizontally
+          ) {
+          """
+          replacement = """    ) {
+          val availableWidth = maxWidth
+          Column(
+              Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                  .padding(horizontal = 22.dp).padding(top = 18.dp, bottom = 28.dp),
+              horizontalAlignment = Alignment.CenterHorizontally
+          ) {
+          """
+          if "val availableWidth = maxWidth" not in s:
+              if anchor not in s:
+                  raise SystemExit("Could not locate import editor layout anchor")
+              s = s.replace(anchor, replacement, 1)
+          s = s.replace("Modifier.size(minOf(maxWidth * .66f, 250.dp))",
+                        "Modifier.size(minOf(availableWidth * .66f, 250.dp))")
+          s = s.replace("Cover(song, minOf(maxWidth.value.toInt() * 66 / 100, 250))",
+                        "Cover(song, minOf(availableWidth.value.toInt() * 66 / 100, 250))")
+          p.write_text(s)
+          g = Path("pucci-next/app/build.gradle.kts")
+          t = g.read_text().replace("versionCode = 3", "versionCode = 4").replace('versionName = "1.2.0"', 'versionName = "1.2.1"')
+          g.write_text(t)
+          PY
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -23,12 +59,13 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Build debug APK
+      - name: Build updated app
+        working-directory: pucci-next
         run: gradle --no-daemon assembleDebug
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Pucci-the-Rock-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: pucci-next/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
