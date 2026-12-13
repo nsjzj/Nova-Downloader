@@ -33,24 +33,10 @@ jobs:
           p = Path(os.environ["MAIN_PATH"])
           s = p.read_text()
           if "val availableWidth = maxWidth" not in s:
-              anchor = """    ) {
-          Column(
-              Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                  .padding(horizontal = 22.dp).padding(top = 18.dp, bottom = 28.dp),
-              horizontalAlignment = Alignment.CenterHorizontally
-          ) {
-          """
-              replacement = """    ) {
-          val availableWidth = maxWidth
-          Column(
-              Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                  .padding(horizontal = 22.dp).padding(top = 18.dp, bottom = 28.dp),
-              horizontalAlignment = Alignment.CenterHorizontally
-          ) {
-          """
-              if anchor not in s:
-                  raise SystemExit("Could not locate import editor layout anchor")
-              s = s.replace(anchor, replacement, 1)
+              start = s.index("private fun ImportSongScreen")
+              box = s.index("BoxWithConstraints(", start)
+              end = s.index(") {", box) + 3
+              s = s[:end] + "\n        val availableWidth = maxWidth" + s[end:]
           s = s.replace("Modifier.size(minOf(maxWidth * .66f, 250.dp))",
                         "Modifier.size(minOf(availableWidth * .66f, 250.dp))")
           s = s.replace("Cover(song, minOf(maxWidth.value.toInt() * 66 / 100, 250))",
