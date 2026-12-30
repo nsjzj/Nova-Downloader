@@ -98,8 +98,8 @@ class MainActivity : ComponentActivity() {
                     }
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        if (showHidden) "التطبيقات الموجودة في قائمتك المخفية"
-                        else "اختر التطبيقات التي تريد إخفاءها من هذا المشغّل",
+                        if (showHidden) "اضغط على التطبيق لتشغيله، أو اختر إظهار لإعادته"
+                        else "اختر إخفاء لنقل التطبيق إلى المساحة الخاصة",
                         color = Color(0xFFAAA3B8), fontSize = 12.sp
                     )
                     Spacer(Modifier.height(8.dp))
@@ -111,7 +111,7 @@ class MainActivity : ComponentActivity() {
                                 hidden = next
                                 prefs.edit().putStringSet("hidden_packages", next).apply()
                             }, onLaunch = {
-                                if (!showHidden) packageManager.getLaunchIntentForPackage(app.packageName)?.let { startActivity(it) }
+                                packageManager.getLaunchIntentForPackage(app.packageName)?.let { startActivity(it) }
                             })
                         }
                         if (visibleApps.isEmpty()) item {
