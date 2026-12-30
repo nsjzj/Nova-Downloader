@@ -1,0 +1,33 @@
+name: Build SHADOW Android APK
+
+on:
+  push:
+    branches: [shadow-launcher-build]
+    paths:
+      - "shadow-launcher/**"
+      - ".github/workflows/shadow-android.yml"
+      - "gradlew"
+      - "gradle/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - name: Build debug APK
+        run: ./gradlew -p shadow-launcher :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SHADOW-debug-apk
+          path: shadow-launcher/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
